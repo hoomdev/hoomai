@@ -346,7 +346,7 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 // identity of a file in the fingerprint, in sha1 or, with conSHA256, in the
 // sha256 of a repository of that object format.
 func blobGit(content []byte, conSHA256 bool) string {
-	h := sha1.New()
+	h := sha1.New() // nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- el id de blob de un repositorio sha1 es su sha1 (git hash-object): se compara con el de ls-tree, no se firma nada
 	if conSHA256 {
 		h = sha256.New()
 	}
