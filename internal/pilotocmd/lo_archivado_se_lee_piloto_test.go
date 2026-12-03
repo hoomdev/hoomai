@@ -110,11 +110,14 @@ func lamWriterRojo(t *testing.T, ca string, f *apFalsos) (root, wt, slug, vW, vT
 	return root, wt, slug, rec.VerdictID, vTW
 }
 
-// lamPedidoIntento2 corre el piloto (con un claude que solo se registra) y
-// devuelve el sobre del intento 2 que lanza por la regla de reintento.
-func lamPedidoIntento2(t *testing.T, ca, root, slug string, f *apFalsos) envelope.Record {
+// lamPedidoIntento2 corre el piloto con un claude falso que se registra y
+// despues ejecuta cuerpo (sh, en el espacio de trabajo), y devuelve el sobre
+// del intento 2 que lanza por la regla de reintento. Con cuerpo "exit 0\n" el
+// claude solo se registra y el sobre del intento 2 termina sin entrega, antes
+// de verify; para que llegue a verify, cuerpo tiene que escribir un archivo.
+func lamPedidoIntento2(t *testing.T, ca, root, slug string, f *apFalsos, cuerpo string) envelope.Record {
 	t.Helper()
-	f.cli(t, "claude")
+	apr1Fake(t, f, "claude", cuerpo)
 	s := apRun(t, ca, root, slug)
 	ls := apSoloLineasDelPiloto(t, ca, s)
 	// autonomia-entre-firmas: "antes de cada lanzamiento: `piloto automatico:
@@ -155,7 +158,7 @@ func TestCA848_PedidoDeIntento2ConElVeredictoSuelto(t *testing.T) {
 	const ca = "CA-848"
 	f := apPATH(t)
 	root, _, slug, vW, _ := lamWriterRojo(t, ca, f)
-	rec := lamPedidoIntento2(t, ca, root, slug, f)
+	rec := lamPedidoIntento2(t, ca, root, slug, f, "exit 0\n")
 	ruta := ".hoom/verdicts/" + vW + ".json"
 	if !lamPedidoOK(rec.Pedido, slug, vW, ruta) {
 		t.Fatalf("%s: con el veredicto suelto el pedido de intento 2 es el de hoy, con %s:\n%q", ca, ruta, rec.Pedido)
@@ -187,7 +190,10 @@ func TestCA848_PedidoDeIntento2ConElVeredictoArchivado(t *testing.T) {
 		antes[e.Name()] = true
 	}
 
-	rec := lamPedidoIntento2(t, ca, root, slug, f)
+	// El intento 2 escribe codigo todavia a medias (sin "implementado"): hay
+	// arbol nuevo que certificar, su verify corre y queda rojo, y como
+	// reintentos_ante_rojo es 1 el piloto no lanza un intento 3.
+	rec := lamPedidoIntento2(t, ca, root, slug, f, "printf 'package app // intento 2, a medias\\n' > app.go\nexit 0\n")
 	ruta := fmt.Sprintf("%s:%d (%s)", archivo, lineas[rel], rel)
 	if !lamPedidoOK(rec.Pedido, slug, vW, ruta) {
 		t.Fatalf("%s: con el veredicto solo archivado el pedido de intento 2 nombra %q:\n%q", ca, ruta, rec.Pedido)
