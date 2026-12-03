@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hoomdev/hoomai/internal/approval"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/gitx"
@@ -160,6 +161,10 @@ type history struct {
 	items           []timelineItem
 	notes           []string
 	approvalsAt     map[string][]string // sha -> hashes approved in that commit
+	// archivados are the task files of the evidence tree (lo-archivado-se-lee):
+	// a record deleted as a loose file that one of them holds was moved
+	// there, and its deletion is no entry
+	archivados *archivo.Archivados
 }
 
 // timelineItem is an entry with the private data its meter effect needs:
@@ -201,6 +206,7 @@ func (h *history) gitEntries() (err error) {
 	}()
 	s := h.ev.Item.Slug
 	h.approvalsAt = map[string][]string{}
+	h.archivados = archivo.Leer(h.dir)
 	specPath := specOf(h.ev)
 
 	// the card's evidence files in its evidence tree
@@ -299,7 +305,7 @@ func (h *history) fileEntries(c gitCommit, prefix string, kindOf func(string) st
 	}
 	for _, f := range c.files {
 		kind := kindOf(f.path)
-		if kind == "" {
+		if kind == "" || h.movidoAlArchivo(f) {
 			continue
 		}
 		d := &entryData{letter: f.letter}
@@ -461,6 +467,9 @@ func (h *history) taskCommits() error {
 		h.notes = append(h.notes, NoteTestsCortados)
 	}
 	for _, c := range commits {
+		if sellado(c) {
+			continue
+		}
 		n := len(c.files)
 		e := TimelineEntry{At: c.at, Source: SourceGit, Kind: KindCommit, Who: c.who, Ref: c.sha,
 			Summary: fmt.Sprintf("%s: %s (%s)", short(c.sha), c.subject, count(n, "archivo", "archivos")),
@@ -468,6 +477,33 @@ func (h *history) taskCommits() error {
 		h.add(e, &entryData{criteria: cites[c.sha]})
 	}
 	return nil
+}
+
+// movidoAlArchivo says whether f is the deletion of a record that a task
+// file of the evidence tree holds: the record was moved, not deleted, and
+// the commit that moves it adds or removes no entry (lo-archivado-se-lee).
+func (h *history) movidoAlArchivo(f gitFile) bool {
+	if f.letter != "D" || h.archivados == nil {
+		return false
+	}
+	carpeta, nombre, ok := archivo.RutaValida(f.path)
+	return ok && h.archivados.Tiene(carpeta, nombre)
+}
+
+// sellado says whether the commit c only moves records to task files: it
+// touches some file under .hoom/archivo/, and nothing but those and the
+// records of the four directories. It is no entry of the task's commits.
+func sellado(c gitCommit) bool {
+	archivado := false
+	for _, f := range c.files {
+		switch _, _, registro := archivo.RutaValida(f.path); {
+		case strings.HasPrefix(f.path, ".hoom/"+archivo.Dir+"/"):
+			archivado = true
+		case !registro:
+			return false
+		}
+	}
+	return archivado
 }
 
 // --- telemetria ---

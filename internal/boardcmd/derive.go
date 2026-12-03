@@ -30,7 +30,7 @@ func Derive(ev Evidence) Card {
 		Slug:     ev.Item.Slug,
 		Item:     ev.Item,
 		Evidence: meter(ev),
-		Unsynced: sortedCopy(ev.Uncommitted),
+		Unsynced: porRuta(ev.Uncommitted),
 		Spend:    spend(ev),
 		Red:      red(ev),
 	}
@@ -385,6 +385,9 @@ func meter(ev Evidence) CardEvidence {
 		_, m.ReviewRequired = reviewRequired(ev, v, efectivoEv(ev))
 	}
 	m.ReviewID = reviewOf(ev)
+	if m.ReviewID != "" {
+		m.ReviewRuta = ev.Archivados[".hoom/"+reviewcmd.RecordsDir+"/"+m.ReviewID+".json"]
+	}
 	r := riesgoDe(ev, ev.Verdict)
 	m.Riesgo, m.RiesgoMotivo = r.Efectivo, r.Motivo
 	if v := ev.Verdict; v != nil && v.Tamano != nil {
@@ -669,6 +672,13 @@ func nonNil(in []string) []string {
 		return []string{}
 	}
 	return append([]string{}, in...)
+}
+
+// porRuta is sortedCopy by the ruta each path shows (ordenarPorRuta).
+func porRuta(in []string) []string {
+	out := nonNil(in)
+	ordenarPorRuta(out)
+	return out
 }
 
 func sortedCopy(in []string) []string {

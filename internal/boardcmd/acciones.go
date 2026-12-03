@@ -193,7 +193,7 @@ func buildAction(ev Evidence, c Card, id string) Action {
 	a := Action{ID: id, Label: def.label, Expert: def.expert, Enabled: true, Providers: []ProviderOption{}, Paths: []string{}}
 	switch id {
 	case ActGuardar:
-		a.Paths = sortedCopy(c.Unsynced)
+		a.Paths = porRuta(c.Unsynced)
 	case ActDescartar:
 		a.Paths = discardable(ev)
 	case ActAprobar:

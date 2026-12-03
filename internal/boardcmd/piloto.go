@@ -91,6 +91,11 @@ type Estado struct {
 	Proveedores []providers.Info
 	// Hora is the time the pilot decides at.
 	Hora time.Time
+	// Archivados are, by path in the card's evidence tree
+	// (".hoom/verdicts/<id>.json"), how hoom shows each record that only
+	// exists archived: `<archivo>:<linea> (<ruta>)` (lo-archivado-se-lee).
+	// A record without an entry is shown by its path.
+	Archivados map[string]string
 }
 
 // Sobre is one closed envelope of the card as Piloto sees it.
@@ -567,7 +572,7 @@ func (p piloto) reintento(last Sobre) PilotDecision {
 			n, id, strings.Join(gates, ", ")))
 	}
 	return p.lanzarRol(lanzamiento{caso: 6, accion: ActPedirWriter, provider: last.Record.Provider,
-		regla: ReglaReintento, intento: 2, pedido: PedidoReintento(p.c.Slug, id, gates)})
+		regla: ReglaReintento, intento: 2, pedido: pedidoReintentoEn(p.c.Slug, id, p.mostrar(".hoom/verdicts/"+id+".json"), gates)})
 }
 
 // ronda is case 7. sigue is true when the round ends and the table goes
@@ -864,8 +869,24 @@ const PedidoRelevo = "Te cortaste por tiempo. Continua donde quedaste y termina 
 //
 // with gates joined with ", ".
 func PedidoReintento(slug, veredicto string, gates []string) string {
-	return fmt.Sprintf("Intento 2 de %s. El veredicto %s quedo ROJO en: %s. La salida de cada gate esta en .hoom/verdicts/%s.json. Corrige sobre el arbol actual hasta que verify quede verde. No toques los tests del test-writer.",
-		slug, veredicto, strings.Join(gates, ", "), veredicto)
+	return pedidoReintentoEn(slug, veredicto, ".hoom/verdicts/"+veredicto+".json", gates)
+}
+
+// pedidoReintentoEn is PedidoReintento with the verdict's path as hoom shows
+// it (Estado.Archivados): `<archivo>:<linea> (<ruta>)` when it only exists
+// archived.
+func pedidoReintentoEn(slug, veredicto, ruta string, gates []string) string {
+	return fmt.Sprintf("Intento 2 de %s. El veredicto %s quedo ROJO en: %s. La salida de cada gate esta en %s. Corrige sobre el arbol actual hasta que verify quede verde. No toques los tests del test-writer.",
+		slug, veredicto, strings.Join(gates, ", "), ruta)
+}
+
+// mostrar is how hoom shows the record rel of the card's evidence tree
+// (Estado.Archivados).
+func (p piloto) mostrar(rel string) string {
+	if m, ok := p.e.Archivados[rel]; ok {
+		return m
+	}
+	return rel
 }
 
 // PedidoRondaRefutador is the refutador's pedido of round n
