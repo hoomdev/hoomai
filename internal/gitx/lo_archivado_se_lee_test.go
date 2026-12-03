@@ -446,3 +446,259 @@ func TestCA845_LosVecinosDeArchivoSiEntran(t *testing.T) {
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// CA-845, enmienda 1 (spec re-firmada): "la huella cuenta .hoom/approvals/;
+// una aprobacion solo archivada cuenta como suelta" y "cuenta en la huella
+// como su archivo suelto, asi que archivarla deja la huella igual". Con sus
+// bytes: el registro es el archivo byte a byte.
+// ---------------------------------------------------------------------------
+
+// laxRutaAprob es la ruta suelta de la aprobacion de los casos de la
+// enmienda.
+const laxRutaAprob = ".hoom/approvals/laxspec_0123abcd.json"
+
+// laxAprobacion es el texto de una aprobacion; version cambia sus bytes.
+func laxAprobacion(version string) string {
+	return `{"spec":".hoom/specs/laxspec.md","sha256":"` + strings.Repeat(version[:1], 64) +
+		`","approved_by":"Ana Ñandú <ana@hoom.dev>","approved_at":"2026-12-03T10:00:0` + version[:1] + `Z"}` + "\n"
+}
+
+// laxLineaDe es la linea de un archivo de tarea para el registro de ruta con
+// ese texto (sha256 bien calculado), terminada en "\n".
+func laxLineaDe(t *testing.T, ruta, texto string) string {
+	t.Helper()
+	sum := sha256.Sum256([]byte(texto))
+	raw, err := json.Marshal(laxLinea{Ruta: ruta, SHA256: hex.EncodeToString(sum[:]), Texto: texto})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw) + "\n"
+}
+
+// laxHuellas devuelve la huella de Snapshot y exige que HuellaConTope de lo
+// mismo.
+func laxHuellas(t *testing.T, caso, dir string) string {
+	t.Helper()
+	h := Snapshot(dir, "main").ChangeFingerprint
+	hc, err := HuellaConTope(dir, 30*time.Second)
+	if err != nil || hc != h {
+		t.Fatalf("CA-845: %s: HuellaConTope es la huella de Snapshot: %q %q (%v)", caso, hc, h, err)
+	}
+	return h
+}
+
+func laxQuitar(t *testing.T, dir, rel string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// CA-845 (enmienda 1, a): mover una aprobacion de .hoom/approvals/ a un
+// archivo de tarea deja la huella igual, en el arbol de trabajo y commiteado.
+// Con la aprobacion commiteada en la rama, en la base, o solo en el arbol de
+// trabajo. El archivo de tarea lleva tambien hallazgos (que no cuentan) y,
+// en el paso intermedio, conviven la suelta y la archivada con los mismos
+// bytes (cuenta una vez).
+func TestCA845_MoverUnaAprobacionAUnArchivoDeTareaDejaLaHuellaIgual(t *testing.T) {
+	texto := laxAprobacion("1")
+	contenido := laxRegistros(t, "aaaaab", 2) + laxLineaDe(t, laxRutaAprob, texto) + laxRegistros(t, "bbbbbc", 1)
+	for _, donde := range []string{"en la rama", "en la base", "sin commitear"} {
+		t.Run(donde, func(t *testing.T) {
+			dir, _ := laxRepo(t)
+			h0 := laxHuellas(t, donde+": sin aprobacion", dir)
+			switch donde {
+			case "en la rama":
+				write(t, dir, laxRutaAprob, texto)
+				dfGit(t, dir, "add", "-A")
+				dfGit(t, dir, "commit", "-q", "-m", "la aprobacion en la rama")
+			case "en la base":
+				dfGit(t, dir, "checkout", "-q", "main")
+				write(t, dir, laxRutaAprob, texto)
+				dfGit(t, dir, "add", "-A")
+				dfGit(t, dir, "commit", "-q", "-m", "la aprobacion en la base")
+				dfGit(t, dir, "checkout", "-q", "tarea")
+				dfGit(t, dir, "rebase", "-q", "main")
+			case "sin commitear":
+				write(t, dir, laxRutaAprob, texto)
+			}
+			h1 := laxHuellas(t, donde+": con la aprobacion suelta", dir)
+			if donde != "en la base" && h1 == h0 {
+				t.Fatalf("CA-845: %s: fixture: la huella cuenta .hoom/approvals/ (la aprobacion suelta la mueve): %s", donde, h1)
+			}
+
+			write(t, dir, laxNueva, contenido)
+			if h := laxHuellas(t, donde+": suelta y archivada", dir); h != h1 {
+				t.Fatalf("CA-845: %s: la aprobacion suelta y archivada con los mismos bytes cuenta una vez: %s -> %s", donde, h1, h)
+			}
+			laxQuitar(t, dir, laxRutaAprob)
+			if h := laxHuellas(t, donde+": movida sin commitear", dir); h != h1 {
+				t.Fatalf("CA-845: %s: mover la aprobacion a %s en el arbol de trabajo deja la huella igual: %s -> %s", donde, laxNueva, h1, h)
+			}
+			dfGit(t, dir, "add", "-A")
+			dfGit(t, dir, "commit", "-q", "-m", "archivar la aprobacion")
+			if h := laxHuellas(t, donde+": movida commiteada", dir); h != h1 {
+				t.Fatalf("CA-845: %s: mover la aprobacion a %s commiteado deja la huella igual: %s -> %s", donde, laxNueva, h1, h)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(laxRutaAprob))); err == nil {
+				t.Fatalf("CA-845: %s: leer la huella no escribe la aprobacion suelta %s", donde, laxRutaAprob)
+			}
+			// control: el codigo SI mueve la huella
+			write(t, dir, "nuevo.go", "package app\n")
+			if h := Snapshot(dir, "main").ChangeFingerprint; h == h1 {
+				t.Fatalf("CA-845: %s: control: un archivo de codigo nuevo mueve la huella", donde)
+			}
+		})
+	}
+}
+
+// CA-845 (enmienda 1, b): agregar un archivo de tarea con una aprobacion que
+// nunca estuvo suelta cambia la huella exactamente como la cambiaria esa
+// aprobacion suelta: misma huella que con el archivo suelto, con sus bytes
+// (otra version de la aprobacion da la huella de esa otra version), sin
+// commitear y commiteado. Cambiar el archivo de tarea es cambiar la suelta;
+// borrarlo es borrar la suelta. Con suelta y archivada de bytes distintos
+// cuenta la suelta.
+func TestCA845_UnaAprobacionSoloArchivadaCuentaComoSuSuelta(t *testing.T) {
+	dir, _ := laxRepo(t)
+	h0 := laxHuellas(t, "sin aprobacion", dir)
+	t1, t2 := laxAprobacion("1"), laxAprobacion("2")
+
+	write(t, dir, laxRutaAprob, t1)
+	hA1 := laxHuellas(t, "suelta v1", dir)
+	write(t, dir, laxRutaAprob, t2)
+	hA2 := laxHuellas(t, "suelta v2", dir)
+	laxQuitar(t, dir, laxRutaAprob)
+	if h := laxHuellas(t, "sin aprobacion otra vez", dir); h != h0 {
+		t.Fatalf("CA-845: fixture: sin la aprobacion la huella vuelve a ser la de antes: %s -> %s", h0, h)
+	}
+	if hA1 == h0 || hA2 == h0 || hA1 == hA2 {
+		t.Fatalf("CA-845: fixture: la huella cuenta .hoom/approvals/ con sus bytes: sin %s, v1 %s, v2 %s", h0, hA1, hA2)
+	}
+
+	// agregar: la aprobacion nunca estuvo suelta (ni en git)
+	write(t, dir, laxNueva, laxLineaDe(t, laxRutaAprob, t1))
+	if h := laxHuellas(t, "archivada v1", dir); h != hA1 {
+		t.Fatalf("CA-845: un archivo de tarea con una aprobacion solo archivada da la huella de esa aprobacion suelta: suelta %s, archivada %s (sin %s)", hA1, h, h0)
+	}
+	// con hallazgos alrededor y la linea vacia final: lo mismo
+	write(t, dir, laxNueva, laxRegistros(t, "cccccd", 2)+laxLineaDe(t, laxRutaAprob, t1)+laxRegistros(t, "dddddf", 1)+"\n")
+	if h := laxHuellas(t, "archivada v1 con hallazgos", dir); h != hA1 {
+		t.Fatalf("CA-845: los hallazgos del archivo de tarea no suman a la huella de la aprobacion archivada: %s -> %s", hA1, h)
+	}
+	// cambiar el archivo de tarea: la aprobacion con otros bytes
+	write(t, dir, laxNueva, laxRegistros(t, "cccccd", 2)+laxLineaDe(t, laxRutaAprob, t2))
+	if h := laxHuellas(t, "archivada v2", dir); h != hA2 {
+		t.Fatalf("CA-845: la aprobacion archivada cuenta con sus bytes: suelta v2 %s, archivada v2 %s (v1 %s)", hA2, h, hA1)
+	}
+	// suelta v1 y archivada v2: cuenta la suelta
+	write(t, dir, laxRutaAprob, t1)
+	if h := laxHuellas(t, "suelta v1 y archivada v2", dir); h != hA1 {
+		t.Fatalf("CA-845: con suelta y archivada de bytes distintos cuenta la suelta: %s, quiero %s", h, hA1)
+	}
+	laxQuitar(t, dir, laxRutaAprob)
+
+	// commiteado: lo mismo
+	dfGit(t, dir, "add", "-A")
+	dfGit(t, dir, "commit", "-q", "-m", "archivo de tarea con la aprobacion")
+	if h := laxHuellas(t, "archivada v2 commiteada", dir); h != hA2 {
+		t.Fatalf("CA-845: commiteado, el archivo de tarea con la aprobacion da la huella de la suelta: %s, quiero %s", h, hA2)
+	}
+
+	// borrar el archivo de tarea es borrar la aprobacion suelta
+	laxQuitar(t, dir, laxNueva)
+	hSinArchivo := laxHuellas(t, "archivo de tarea borrado", dir)
+	if hSinArchivo == hA2 {
+		t.Fatalf("CA-845: borrar el archivo de tarea con la aprobacion mueve la huella como borrar la suelta: sigue en %s", hA2)
+	}
+	dfGit(t, dir, "checkout", "-q", "--", laxNueva)
+	write(t, dir, laxRutaAprob, t2)
+	laxQuitar(t, dir, laxNueva)
+	dfGit(t, dir, "add", "-A")
+	dfGit(t, dir, "commit", "-q", "-m", "la aprobacion vuelve a estar suelta")
+	if h := laxHuellas(t, "de vuelta suelta", dir); h != hA2 {
+		t.Fatalf("CA-845: desarchivar la aprobacion (commiteado) deja la huella igual: %s, quiero %s", h, hA2)
+	}
+	laxQuitar(t, dir, laxRutaAprob)
+	if h := laxHuellas(t, "suelta borrada", dir); h != hSinArchivo {
+		t.Fatalf("CA-845: borrar la aprobacion suelta da la misma huella que borrar el archivo de tarea que la tenia: suelta %s, archivo %s", h, hSinArchivo)
+	}
+}
+
+// CA-845 (enmienda 1, c): un archivo de tarea con solo hallazgos,
+// resoluciones, veredictos o reviews sigue sin cambiar la huella: agregado,
+// cambiado y borrado, sin commitear y commiteado. Tampoco una linea con
+// ruta de .hoom/approvals/ que no es atribuible (subcarpeta, sin .json, con
+// ..), ni una aprobacion en un archivo fuera de la forma <AAAA>/<nombre>.jsonl:
+// no son registros. Control: la misma aprobacion en un archivo de tarea
+// valido si mueve la huella.
+func TestCA845_ArchivoDeTareaSinAprobacionesSigueSinCambiarLaHuella(t *testing.T) {
+	hallazgo := laxLineaDe(t, ".hoom/findings/20261101T000000_aaaaac.json", `{"id":"20261101T000000_aaaaac","severity":"high","desc":"ñ <b>"}`+"\n")
+	resolucion := laxLineaDe(t, ".hoom/findings/20261101T000000_aaaaac.res.json", `{"id":"20261101T000000_aaaaac","resolution":"fixed"}`+"\n")
+	veredicto := laxLineaDe(t, ".hoom/verdicts/2026-11-01T00-00-00Z_bbbbbd.json", `{"id":"2026-11-01T00-00-00Z_bbbbbd","verdict":"green","complete":true}`+"\n")
+	review := laxLineaDe(t, ".hoom/reviews/20261101T000000_ccccce.json", `{"id":"20261101T000000_ccccce","task":"lax","complete":true}`+"\n")
+	casos := []struct{ nombre, contenido string }{
+		{"solo hallazgos", hallazgo + resolucion},
+		{"solo veredictos", veredicto},
+		{"solo reviews", review},
+		{"hallazgos, veredictos y reviews", review + hallazgo + veredicto + resolucion + "\n"},
+	}
+	for _, c := range casos {
+		t.Run(c.nombre, func(t *testing.T) {
+			dir, _ := laxRepo(t)
+			h0 := laxHuellas(t, c.nombre+": antes", dir)
+			write(t, dir, laxNueva, c.contenido)
+			if h := laxHuellas(t, c.nombre+": agregado", dir); h != h0 {
+				t.Fatalf("CA-845: %s: agregar el archivo de tarea no mueve la huella: %s -> %s", c.nombre, h0, h)
+			}
+			dfGit(t, dir, "add", "-A")
+			dfGit(t, dir, "commit", "-q", "-m", "agregar")
+			if h := laxHuellas(t, c.nombre+": agregado commiteado", dir); h != h0 {
+				t.Fatalf("CA-845: %s: agregado commiteado no mueve la huella: %s -> %s", c.nombre, h0, h)
+			}
+			write(t, dir, laxNueva, c.contenido+veredicto+review)
+			if h := laxHuellas(t, c.nombre+": cambiado", dir); h != h0 {
+				t.Fatalf("CA-845: %s: cambiar el archivo de tarea no mueve la huella: %s -> %s", c.nombre, h0, h)
+			}
+			dfGit(t, dir, "add", "-A")
+			dfGit(t, dir, "commit", "-q", "-m", "cambiar")
+			laxQuitar(t, dir, laxNueva)
+			if h := laxHuellas(t, c.nombre+": borrado", dir); h != h0 {
+				t.Fatalf("CA-845: %s: borrar el archivo de tarea no mueve la huella: %s -> %s", c.nombre, h0, h)
+			}
+			dfGit(t, dir, "add", "-A")
+			dfGit(t, dir, "commit", "-q", "-m", "borrar")
+			if h := laxHuellas(t, c.nombre+": borrado commiteado", dir); h != h0 {
+				t.Fatalf("CA-845: %s: borrado commiteado no mueve la huella: %s -> %s", c.nombre, h0, h)
+			}
+		})
+	}
+
+	t.Run("lo que no es una aprobacion archivada", func(t *testing.T) {
+		dir, _ := laxRepo(t)
+		h0 := laxHuellas(t, "antes", dir)
+		texto := laxAprobacion("3")
+		noAtribuibles := laxLineaDe(t, ".hoom/approvals/sub/laxspec_0123abcd.json", texto) +
+			laxLineaDe(t, ".hoom/approvals/laxspec_0123abcd.txt", texto) +
+			laxLineaDe(t, ".hoom/approvals/../approvals/laxspec_0123abcd.json", texto) +
+			laxLineaDe(t, ".hoom/approvals-viejas/laxspec_0123abcd.json", texto)
+		write(t, dir, laxNueva, noAtribuibles)
+		for _, fuera := range []string{".hoom/archivo/x.jsonl", ".hoom/archivo/26/x.jsonl", ".hoom/archivo/2026/x.json", ".hoom/archivo/2026/sub/x.jsonl"} {
+			write(t, dir, fuera, laxLineaDe(t, laxRutaAprob, texto))
+		}
+		if h := laxHuellas(t, "no atribuibles y fuera de forma", dir); h != h0 {
+			t.Fatalf("CA-845: una linea de aprobacion no atribuible, o en un archivo fuera de forma, no es un registro y no mueve la huella: %s -> %s", h0, h)
+		}
+		dfGit(t, dir, "add", "-A")
+		dfGit(t, dir, "commit", "-q", "-m", "no atribuibles")
+		if h := laxHuellas(t, "no atribuibles commiteados", dir); h != h0 {
+			t.Fatalf("CA-845: commiteados tampoco mueven la huella: %s -> %s", h0, h)
+		}
+		// control: la misma aprobacion en un archivo de tarea valido SI la mueve
+		write(t, dir, laxPrevia, laxRegistros(t, "aaaaaa", 3)+laxLineaDe(t, laxRutaAprob, texto))
+		if h := laxHuellas(t, "control", dir); h == h0 {
+			t.Fatalf("CA-845: control: una aprobacion solo archivada en %s mueve la huella", laxPrevia)
+		}
+	})
+}

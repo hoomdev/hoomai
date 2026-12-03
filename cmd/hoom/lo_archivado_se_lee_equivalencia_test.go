@@ -20,6 +20,11 @@
 // archivo de tarea vacio (y solo con una linea vacia) y sin .hoom/archivo/:
 // estos dos ultimos dan exactamente la salida de hoy, sin normalizar nada.
 //
+// El reloj no es un registro: en todos los casos, antes de comparar, el
+// campo de primer nivel "now" de `hoom status --json` (la hora de la
+// corrida, RFC 3339) se lleva a un valor fijo. Es lo unico que se normaliza
+// ademas de las rutas archivadas.
+//
 // Ademas: un lector no escribe. Mientras corren los comandos sobre lo
 // archivado no aparece ningun suelto en una ruta archivada ni cambia ningun
 // archivo de tarea.
@@ -422,8 +427,41 @@ func laeqNormalizar(s, dir string, ubic map[string]string, malas *[]string) stri
 	})
 }
 
+// laeqEsStatusJSON dice si el comando i de laeqComandos es `hoom status
+// --json`, el unico cuya salida trae el reloj.
+func laeqEsStatusJSON(i int) bool {
+	return strings.Join(laeqComandos[i], " ") == "status --json"
+}
+
+// laeqSinReloj lleva a un valor fijo el campo de primer nivel "now" de la
+// salida de `hoom status --json`: es la hora de la corrida (time.Time en RFC
+// 3339), el reloj y no un registro, y cambia entre dos corridas. Solo ese
+// campo y solo si de verdad es una hora RFC 3339; todo lo demas queda tal
+// cual, byte a byte (no se re-codifica el JSON).
+func laeqSinReloj(stdout string) string {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &top); err != nil {
+		return stdout
+	}
+	raw, ok := top["now"]
+	if !ok {
+		return stdout
+	}
+	var ahora string
+	if err := json.Unmarshal(raw, &ahora); err != nil {
+		return stdout
+	}
+	if _, err := time.Parse(time.RFC3339Nano, ahora); err != nil {
+		return stdout
+	}
+	re := regexp.MustCompile(`"now"(\s*):(\s*)` + regexp.QuoteMeta(string(raw)))
+	return re.ReplaceAllString(stdout, `"now"${1}:${2}"<reloj>"`)
+}
+
 // laeqDiferencia compara la salida de hoy con la de una variante: "" si son
 // identicas salvo las rutas archivadas (o identicas a secas, si estricto).
+// En los dos casos el campo "now" de `hoom status --json` (el reloj) se
+// normaliza antes de comparar; nada mas.
 func laeqDiferencia(dir string, hoy, got []qcSalida, ubic map[string]string, estricto bool) string {
 	var malas []string
 	norm := func(s string) string {
@@ -435,8 +473,12 @@ func laeqDiferencia(dir string, hoy, got []qcSalida, ubic map[string]string, est
 	var out []string
 	for i := range hoy {
 		h, g := hoy[i], got[i]
-		hs, hd := norm(h.stdout), norm(h.stderr)
-		gs, gd := norm(g.stdout), norm(g.stderr)
+		hOut, gOut := h.stdout, g.stdout
+		if laeqEsStatusJSON(i) {
+			hOut, gOut = laeqSinReloj(hOut), laeqSinReloj(gOut)
+		}
+		hs, hd := norm(hOut), norm(h.stderr)
+		gs, gd := norm(gOut), norm(g.stderr)
 		if h.exit != g.exit || hs != gs || hd != gd {
 			out = append(out, fmt.Sprintf("hoom %s:\n--- hoy (exit %d) ---\n%s%s\n--- con lo archivado (exit %d) ---\n%s%s",
 				strings.Join(laeqComandos[i], " "), h.exit, h.stdout, h.stderr, g.exit, g.stdout, g.stderr))

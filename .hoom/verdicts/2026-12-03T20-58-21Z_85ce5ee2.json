@@ -1,0 +1,191 @@
+{
+  "schema": "hoom.verdict/v1",
+  "id": "2026-12-03T20-58-21Z_85ce5ee2",
+  "created_at": "2026-12-03T20:58:21.77055Z",
+  "project": "hoomai",
+  "profile": "go",
+  "policy": "strict",
+  "git": {
+    "is_repo": true,
+    "commit": "e7cef8aec994",
+    "branch": "hoom/lo-archivado-se-lee",
+    "dirty": true,
+    "base": "main",
+    "changed_files": [
+      ".hoom/approvals/lo-archivado-se-lee_93639658.json",
+      ".hoom/approvals/lo-archivado-se-lee_ca87bc69.json",
+      ".hoom/specs/lo-archivado-se-lee.md",
+      "README.md",
+      "cmd/hoom/lo_archivado_se_lee_equivalencia_test.go",
+      "cmd/hoom/lo_archivado_se_lee_exclusiones_test.go",
+      "cmd/hoom/lo_archivado_se_lee_lectura_test.go",
+      "cmd/hoom/lo_archivado_se_lee_lectura_unix_test.go",
+      "internal/agentcmd/encierro.go",
+      "internal/agentcmd/lo_archivado_se_lee_test.go",
+      "internal/agentcmd/scope.go",
+      "internal/approval/approval.go",
+      "internal/archivo/archivo.go",
+      "internal/boardcmd/acciones.go",
+      "internal/boardcmd/boardcmd.go",
+      "internal/boardcmd/derive.go",
+      "internal/boardcmd/detail.go",
+      "internal/boardcmd/doctor.go",
+      "internal/boardcmd/gather.go",
+      "internal/boardcmd/lo_archivado_se_lee_pedido_test.go",
+      "internal/boardcmd/lo_archivado_se_lee_tarjeta_test.go",
+      "internal/boardcmd/piloto.go",
+      "internal/boardcmd/render.go",
+      "internal/boardcmd/timeline.go",
+      "internal/costcmd/build.go",
+      "internal/finding/bloquea.go",
+      "internal/finding/finding.go",
+      "internal/finding/gate.go",
+      "internal/finding/subida.go",
+      "internal/gitx/diff.go",
+      "internal/gitx/gitx.go",
+      "internal/gitx/lo_archivado_se_lee_test.go",
+      "internal/isolate/isolate.go",
+      "internal/isolate/isolate_test.go",
+      "internal/isolate/lo_archivado_se_lee_test.go",
+      "internal/itemcmd/lo_archivado_se_lee_show_test.go",
+      "internal/pilotocmd/lo_archivado_se_lee_piloto_test.go",
+      "internal/pilotocmd/pilotocmd.go",
+      "internal/reviewcmd/lo_archivado_se_lee_delta_test.go",
+      "internal/reviewcmd/lo_archivado_se_lee_test.go",
+      "internal/reviewcmd/record.go",
+      "internal/tablero/doc.go",
+      "internal/tablero/documentos.go",
+      "internal/tablero/lo_archivado_se_lee_tablero_test.go",
+      "internal/taskcmd/lo_archivado_se_lee_done_test.go",
+      "internal/verdict/ultimo.go",
+      "internal/verdict/verdict.go"
+    ],
+    "change_fingerprint": "fa13f817b7beaf84",
+    "insertions": 6488,
+    "deletions": 70
+  },
+  "gates": [
+    {
+      "name": "spec_lint",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "1988 palabras de 2000 · 14 criterios de 15 · riesgo alto · 14 ids CA-n, 1 con [verifica:] · aprobado: el tope no se mide"
+    },
+    {
+      "name": "spec_trace",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 174,
+      "notes": "14/14 criterios: 13 trazados por test (791 archivos), 1 verificados por comando · citas por criterio: CA-838 17, CA-839 19, CA-840 41, CA-841 23, CA-842 26, CA-843 34, CA-844 18, CA-845 94, CA-846 26, CA-847 28, CA-848 48, CA-849 13, CA-850 39"
+    },
+    {
+      "name": "spec_approved",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 1,
+      "notes": "aprobado por Henry Orellana \u003chenry.orellana@oceansbits.com\u003e (2026-12-03, sha ca87bc69)"
+    },
+    {
+      "name": "findings_open",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 1358,
+      "notes": "0 abiertos que bloquean (block_on: high) · alcance: tarea lo-archivado-se-lee + sin tarea (121 de otras tareas no cuentan) · no bloquean: 2 medium, 3 low"
+    },
+    {
+      "name": "build",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go build ./...",
+      "exit_code": 0,
+      "duration_ms": 1818
+    },
+    {
+      "name": "lint",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "golangci-lint run ./...",
+      "exit_code": 0,
+      "duration_ms": 955,
+      "output_tail": "0 issues."
+    },
+    {
+      "name": "static",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go vet ./...",
+      "exit_code": 0,
+      "duration_ms": 544
+    },
+    {
+      "name": "security",
+      "required": true,
+      "status": "fail",
+      "scope": "full",
+      "command": "sh .hoom/semgrep/gate.sh",
+      "exit_code": 1,
+      "duration_ms": 26369,
+      "output_tail": "┌────────────────┐\n│ 1 Code Finding │\n└────────────────┘\n                         \n    internal/gitx/gitx.go\n    ❯❱ hoom.cache.semgrep.corrida.oFPDDV.reglas.go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1\n          ❰❰ Blocking ❱❱\n          Detected SHA1 hash algorithm which is considered insecure. SHA1 is not collision resistant and is\n          therefore not suitable as a cryptographic signature. Use SHA256 or SHA3 instead.                 \n                                                                                                           \n          349┆ h := sha1.New()"
+    },
+    {
+      "name": "arch",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "Opcional: arch-go con arch-go.yml (reglas de dependencias entre paquetes)."
+    },
+    {
+      "name": "test",
+      "required": true,
+      "status": "fail",
+      "scope": "diff",
+      "command": "go test -timeout 10m ./cmd/hoom ./internal/agentcmd ./internal/approval ./internal/archivo ./internal/boardcmd ./internal/costcmd ./internal/finding ./internal/gitx ./internal/isolate ./internal/itemcmd ./internal/pilotocmd ./internal/reviewcmd ./internal/tablero ./internal/taskcmd ./internal/verdict",
+      "exit_code": 1,
+      "duration_ms": 609851,
+      "output_tail": "...[truncado]...\nwait4(0x4f5bf2189c48?, 0x100acfaac?, 0x90?, 0x1010ed638?)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/syscall/zsyscall_darwin_arm64.go:44 +0x4c\nsyscall.Wait4(0x4f5bf2189c78?, 0x4f5bf2189c84, 0x4f5bf212a0e0?, 0x1031a9328?)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/syscall/syscall_bsd.go:144 +0x28\nos.(*Process).pidWait.func1(...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec_unix.go:64\nos.ignoringEINTR2[...](...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/file_posix.go:273\nos.(*Process).pidWait(0x4f5bf24920c0)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec_unix.go:63 +0x9c\nos.(*Process).wait(0x0?)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec_unix.go:28 +0x24\nos.(*Process).Wait(...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec.go:347\nos/exec.(*Cmd).Wait(0x4f5bf241e000)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec/exec.go:944 +0x34\nos/exec.(*Cmd).Run(0x4f5bf241e000)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec/exec.go:643 +0x38\ngithub.com/hoomdev/hoomai/internal/reviewcmd.raHoom(0x4f5bf2114fc8, {0x4f5bf2109200, 0x73}, {0x4f5bf2090380, 0x76}, {0x4f5bf21664e0, 0x3, 0x3})\n\t/Users/hoommac/Documents/proyects/hoomai/.hoom/worktrees/lo-archivado-se-lee/internal/reviewcmd/review_aislada_opciones_test.go:355 +0x24c\ngithub.com/hoomdev/hoomai/internal/reviewcmd.TestCA415_E2ESameProviderFalseEnLaLineaDeComando(0x4f5bf2114fc8)\n\t/Users/hoommac/Documents/proyects/hoomai/.hoom/worktrees/lo-archivado-se-lee/internal/reviewcmd/review_aislada_opciones_test.go:381 +0x2f0\ntesting.tRunner(0x4f5bf2114fc8, 0x1010f7340)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/testing/testing.go:2195 +0xc4\ncreated by testing.(*T).Run in goroutine 1\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/testing/testing.go:2260 +0x3b8\n\ngoroutine 47517 [IO wait]:\ninternal/poll.runtime_pollWait(0x14eafd000, 0x72)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/runtime/netpoll.go:351 +0xa0\ninternal/poll.(*pollDesc).wait(0x4f5bf24081e0?, 0x4f5bf2130600?, 0x1)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/internal/poll/fd_poll_runtime.go:84 +0x28\ninternal/poll.(*pollDesc).waitRead(...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/internal/poll/fd_poll_runtime.go:89\ninternal/poll.(*FD).Read(0x4f5bf24081e0, {0x4f5bf2130600, 0x200, 0x200})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/internal/poll/fd_unix.go:170 +0x22c\nos.(*File).read(...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/file_posix.go:30\nos.(*File).Read(0x4f5bf20820a8, {0x4f5bf2130600?, 0x4f5bf2220d20?, 0x0?})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/file.go:144 +0x68\nbytes.(*Buffer).ReadFrom(0x4f5bf2166540, {0x1010f5328, 0x4f5bf20820a8})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/bytes/buffer.go:229 +0x90\nio.copyBuffer({0x1010f5448, 0x4f5bf2166540}, {0x1010f5328, 0x4f5bf20820a8}, {0x0, 0x0, 0x0})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/io/io.go:415 +0x14c\nio.Copy(...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/io/io.go:388\nos.genericWriteTo(0x4f5bf1fd09a0?, {0x1010f5448?, 0x4f5bf2166540?})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/file.go:295 +0x44\nos.(*File).WriteTo(0x4f5bf21f1fa8?, {0x1010f5448?, 0x4f5bf2166540?})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/file.go:273 +0x5c\nio.copyBuffer({0x1010f5448, 0x4f5bf2166540}, {0x1010f53e8, 0x4f5bf20820a8}, {0x0, 0x0, 0x0})\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/io/io.go:411 +0x98\nio.Copy(...)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/io/io.go:388\nos/exec.(*Cmd).writerDescriptor.func1()\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec/exec.go:613 +0x40\nos/exec.(*Cmd).Start.func2(0x4f5bf20ac000?)\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec/exec.go:768 +0x30\ncreated by os/exec.(*Cmd).Start in goroutine 48648\n\t/opt/homebrew/Cellar/go/1.27.3/libexec/src/os/exec/exec.go:767 +0x6d8\nFAIL\tgithub.com/hoomdev/hoomai/internal/reviewcmd\t600.142s\nok  \tgithub.com/hoomdev/hoomai/internal/tablero\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/taskcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/verdict\t(cached)\nFAIL"
+    },
+    {
+      "name": "mutation",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "partial": "Gremlins es menos maduro que Infection/Pitest y no soporta scoping por diff nativo.",
+      "notes": "Cobertura parcial DECLARADA. Correr acotado por paquete cuando sea posible."
+    }
+  ],
+  "summary": {
+    "pass": 7,
+    "fail": 2,
+    "error": 0,
+    "absent": 2,
+    "skipped": 0
+  },
+  "verdict": "red",
+  "spec": "/Users/hoommac/Documents/proyects/hoomai/.hoom/worktrees/lo-archivado-se-lee/.hoom/specs/lo-archivado-se-lee.md",
+  "riesgo": {
+    "declarado": "alto",
+    "efectivo": "alto",
+    "motivo": "declarado alto"
+  },
+  "tamano": {
+    "producto": 1055,
+    "pruebas": 5137,
+    "hoom": 366
+  }
+}

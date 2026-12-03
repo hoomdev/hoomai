@@ -117,7 +117,10 @@ func lamPedidoIntento2(t *testing.T, ca, root, slug string, f *apFalsos) envelop
 	f.cli(t, "claude")
 	s := apRun(t, ca, root, slug)
 	ls := apSoloLineasDelPiloto(t, ca, s)
-	pide := apLanzo(t, ca, ls, boardcmd.ReglaReintento)
+	// autonomia-entre-firmas: "antes de cada lanzamiento: `piloto automatico:
+	// regla <regla>`, seguida de ` intento <n>` o ` ronda <n>` cuando aplica":
+	// el intento 2 es `piloto automatico: regla reintento intento 2`.
+	pide := apLanzo(t, ca, ls, boardcmd.ReglaReintento+" intento 2")
 	m := apPide.FindStringSubmatch(pide)
 	if m == nil || m[1] != "writer" || m[2] != "claude" {
 		t.Fatalf("%s: el piloto pide al writer con claude el intento 2: %q\n%s", ca, pide, s)
