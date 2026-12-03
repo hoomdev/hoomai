@@ -6,10 +6,12 @@ package gitx
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 	"io"
 	"io/fs"
@@ -313,6 +315,20 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 			}
 		}
 	}
+	// an approval is part of the candidate, and one that only exists archived
+	// counts as its loose file (lo-archivado-se-lee): moving it to a task file
+	// leaves the fingerprint as it was. The other three directories of a task
+	// file are excluded, archived or not.
+	sha256Git := false // a repository of objects in sha256 names blobs with it
+	for _, v := range entries {
+		sha256Git = len(v) == len("g:")+64
+		break
+	}
+	for _, e := range archivo.SoloArchivados(dir, "approvals", 256<<20) {
+		if e.Err == nil {
+			entries[prefix+".hoom/approvals/"+e.Nombre] = "g:" + blobGit(e.Contenido, sha256Git)
+		}
+	}
 	paths := make([]string, 0, len(entries))
 	for p := range entries {
 		paths = append(paths, p)
@@ -324,6 +340,19 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 		io.WriteString(h, p+"\n"+entries[p]+"\n")
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// blobGit is the id git's blob hasher gives content (git hash-object): the
+// identity of a file in the fingerprint, in sha1 or, with conSHA256, in the
+// sha256 of a repository of that object format.
+func blobGit(content []byte, conSHA256 bool) string {
+	h := sha1.New()
+	if conSHA256 {
+		h = sha256.New()
+	}
+	fmt.Fprintf(h, "blob %d\x00", len(content))
+	h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // dirReal is dir as git runs in it: every symlink resolved left to right,
@@ -455,6 +484,8 @@ func excludedFromCandidate(path string) bool {
 	return hoomfs.IsLocal(path) ||
 		strings.HasPrefix(path, ".hoom/verdicts/") ||
 		strings.HasPrefix(path, ".hoom/findings/") ||
+		// the task files (lo-archivado-se-lee): the same records, archived
+		strings.HasPrefix(path, ".hoom/archivo/") ||
 		// records ABOUT the work, not the work: a card created or closed, or
 		// a review recorded, never moves the fingerprint it talks about
 		strings.HasPrefix(path, ".hoom/items/") ||

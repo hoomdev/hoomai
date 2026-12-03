@@ -193,6 +193,7 @@ var evidencePaths = append([]string{".",
 	":(exclude,glob).hoom/findings/*.json",  // findings and their resolutions
 	":(exclude,glob).hoom/reviews/*.json",   // review records
 	":(exclude,glob).hoom/verdicts/*.json",  // verdicts
+	":(exclude,glob).hoom/archivo/**",       // task files: those same records, archived (lo-archivado-se-lee)
 	":(exclude,glob).hoom/items/*.yaml",     // board items
 	":(exclude,glob).hoom/specs/*.md",       // specs: the reviewed one goes whole in the pedido
 	":(exclude,glob).hoom/intake/**",        // the client's documents, of any kind, the Studio uploads
