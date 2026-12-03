@@ -1,0 +1,11 @@
+{
+  "id": "20261203T144423_b0db39",
+  "created_at": "2026-12-03T14:44:23.6718Z",
+  "severity": "low",
+  "lens": "readability",
+  "file": "internal/statuscmd/statuscmd.go",
+  "description": "INTRODUCIDO por el cambio en internal/statuscmd/statuscmd.go:323: el comentario de activeRuns (lineas 297-301) sigue afirmando que un ultimo evento no terminal implica un run activo y presenta el sidecar solo como fuente de identidad. Ahora un meta con estado final excluye el run aunque su ultimo evento no sea terminal. Actualizar ese comentario para explicar la prioridad del estado final del meta y el criterio por eventos para los demas casos; el contrato documentado contradice la nueva implementacion. Hallazgo de documentacion, sin cambio de comportamiento.",
+  "author": "reviewer@codex",
+  "fingerprint": "bec8973650265b75",
+  "task": "lo-cerrado-no-cuesta"
+}

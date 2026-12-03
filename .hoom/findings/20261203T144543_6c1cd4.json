@@ -1,0 +1,11 @@
+{
+  "id": "20261203T144543_6c1cd4",
+  "created_at": "2026-12-03T14:45:43.182282Z",
+  "severity": "high",
+  "lens": "reliability",
+  "file": "internal/gccmd/gccmd.go",
+  "description": "INTRODUCIDO en internal/gccmd/gccmd.go:117: --dias acepta cualquier int positivo, pero la multiplicacion por 24*time.Hour desborda time.Duration desde 106752 dias y convierte el corte en una fecha futura. Reproducido con el binario de esta rama sobre un fixture temporal: gc --dias 106752 lista tanto un run done terminado ayer como otro con ended_at de manana; gc --borrar --dias 106752 borra ambas narraciones y sale 0. Ninguna tiene mas de 106752 dias y el spec excluye expresamente ended_at futuros: hay perdida de narraciones fuera del plazo solicitado. Calcular el corte sin desbordar o rechazar el valor antes de cualquier borrado.",
+  "author": "reviewer@codex",
+  "fingerprint": "bec8973650265b75",
+  "task": "lo-cerrado-no-cuesta"
+}

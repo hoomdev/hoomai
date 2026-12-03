@@ -1,0 +1,87 @@
+{
+  "id": "20261203T144727_35bdcf",
+  "created_at": "2026-12-03T14:47:27.556968Z",
+  "task": "lo-cerrado-no-cuesta",
+  "spec": ".hoom/specs/lo-cerrado-no-cuesta.md",
+  "fingerprint": "bec8973650265b75",
+  "verdict_id": "2026-12-03T14-35-29Z_6f2055ac",
+  "verdict": "green",
+  "lenses": [
+    "risk",
+    "reliability",
+    "resilience",
+    "readability"
+  ],
+  "provider": "codex",
+  "writer": "claude",
+  "cross": "cruzada",
+  "writers_declared": [],
+  "findings": [
+    "20261203T144501_0584f8",
+    "20261203T144543_6c1cd4",
+    "20261203T144705_2e501a",
+    "20261203T144712_a82bdd",
+    "20261203T144423_b0db39"
+  ],
+  "model": "gpt-6.1-sol",
+  "nivel": "medio",
+  "effort": "high",
+  "isolated": true,
+  "evidence_bytes": 41327,
+  "evidence_sha256": "55575a31537c9dea417fb4e4816b9af611ff11201754a12c5dcfe9b8160654e3",
+  "usage": [
+    {
+      "lens": "risk",
+      "input_tokens": 391040,
+      "cached_input_tokens": 344704,
+      "output_tokens": 3707,
+      "turns": 1
+    },
+    {
+      "lens": "reliability",
+      "input_tokens": 637681,
+      "cached_input_tokens": 573440,
+      "output_tokens": 4139,
+      "turns": 1
+    },
+    {
+      "lens": "resilience",
+      "input_tokens": 348403,
+      "cached_input_tokens": 311680,
+      "output_tokens": 3590,
+      "turns": 1
+    },
+    {
+      "lens": "readability",
+      "input_tokens": 226534,
+      "cached_input_tokens": 197120,
+      "output_tokens": 1221,
+      "turns": 1
+    }
+  ],
+  "runs": [
+    {
+      "lens": "risk",
+      "run": "20261203T144345_982d56"
+    },
+    {
+      "lens": "reliability",
+      "run": "20261203T144429_2ebd7c"
+    },
+    {
+      "lens": "resilience",
+      "run": "20261203T144545_868a80"
+    },
+    {
+      "lens": "readability",
+      "run": "20261203T144345_1d1874"
+    }
+  ],
+  "desde": "17c2541bae5497132a8c938eaa6c7c14eebefb1f",
+  "hasta": "2265ee7496469c95a80064b219c1a1a71bd8442a",
+  "cobertura": "completa",
+  "base": "main",
+  "riesgo": "alto",
+  "riesgo_motivo": "declarado alto",
+  "lentes_motivo": "riesgo alto: las 4 lentes"
+}
