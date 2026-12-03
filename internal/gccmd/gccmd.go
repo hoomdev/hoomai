@@ -109,17 +109,32 @@ func vencida(m runcmd.Meta, corte time.Time) bool {
 	return m.Status != runcmd.StatusRunning && !m.EndedAt.IsZero() && m.EndedAt.Before(corte)
 }
 
+// maxDiasDuracion is the largest --dias whose span fits in a time.Duration.
+const maxDiasDuracion = int(math.MaxInt64 / int64(24*time.Hour))
+
+// corteDe is the instant before which a run must have ended for its
+// narration to go: dias days before now. A plazo too long for a
+// time.Duration never wraps into the future: it is the zero time, before
+// which no run ended, so nothing is old enough.
+func corteDe(now time.Time, dias int) time.Time {
+	if dias > maxDiasDuracion {
+		return time.Time{}
+	}
+	return now.Add(-time.Duration(dias) * 24 * time.Hour)
+}
+
 // Run lists (and with opt.Borrar deletes) at now, writing the listing to out
-// and every file it could not delete to errw. It returns the exit code: 0,
-// or 1 when something could not be deleted; an error when .hoom/runs or
-// .hoom/cache cannot be walked, before deleting anything.
+// and every file it could not delete, or foreign entry it could not measure
+// whole, to errw. It returns the exit code: 0, or 1 when something could not
+// be deleted; an error when .hoom/runs or .hoom/cache cannot be walked,
+// before deleting anything.
 func Run(opt Options, now time.Time, out, errw io.Writer) (int, error) {
-	corte := now.Add(-time.Duration(opt.Dias) * 24 * time.Hour)
+	corte := corteDe(now, opt.Dias)
 	narraciones, err := narracionesVencidas(opt.Dir, corte)
 	if err != nil {
 		return 1, err
 	}
-	ajenas, err := ajenasDeCache(opt.Dir)
+	ajenas, err := ajenasDeCache(opt.Dir, errw)
 	if err != nil {
 		return 1, err
 	}
@@ -236,8 +251,11 @@ func sinRuta(err error) error {
 
 // ajenasDeCache are the top-level entries of .hoom/cache that hoom does not
 // write, with their size (a directory, what its regular files weigh, walked
-// without following a symlink) and when they changed.
-func ajenasDeCache(dir string) ([]Entrada, error) {
+// without following a symlink) and when they changed. Whatever under a
+// foreign directory cannot be opened or listed goes to errw as
+// `no se pudo medir <ruta>: <error>`, so a partial size never passes as
+// the whole one.
+func ajenasDeCache(dir string, errw io.Writer) ([]Entrada, error) {
 	r, err := hoomfs.AbrirRuta(dir, ".hoom", "cache")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -261,7 +279,10 @@ func ajenasDeCache(dir string) ([]Entrada, error) {
 		}
 		tam := fi.Size()
 		if fi.IsDir() {
-			tam = pesoDe(r, e.Name(), fi, 0)
+			ruta := ".hoom/cache/" + e.Name()
+			tam = pesoDe(r, e.Name(), ruta, fi, 0, func(p string, err error) {
+				fmt.Fprintf(errw, "no se pudo medir %s: %v\n", p, sinRuta(err))
+			})
 		}
 		out = append(out, Entrada{Ruta: ".hoom/cache/" + e.Name(), Tamano: tam, Fecha: fi.ModTime(), Ajena: true})
 	}
@@ -271,32 +292,42 @@ func ajenasDeCache(dir string) ([]Entrada, error) {
 // maxHondo caps how deep pesoDe goes into a foreign directory.
 const maxHondo = 64
 
+// errMuyHondo is a foreign directory deeper than maxHondo: pesoDe stops there.
+var errMuyHondo = errors.New("mas de 64 niveles de directorios")
+
 // pesoDe is what the regular files under the directory name of r weigh,
-// opened by descriptors and never through a symlink.
-func pesoDe(r *os.Root, name string, fi fs.FileInfo, hondo int) int64 {
+// opened by descriptors and never through a symlink. ruta is that directory
+// relative to the project; every part it cannot open, list or stat goes to
+// fallo with its ruta, and does not add to the total.
+func pesoDe(r *os.Root, name, ruta string, fi fs.FileInfo, hondo int, fallo func(string, error)) int64 {
 	if hondo > maxHondo {
+		fallo(ruta, errMuyHondo)
 		return 0
 	}
 	sub, err := hoomfs.AbrirDirEn(r, name, fi)
 	if err != nil {
+		fallo(ruta, err)
 		return 0
 	}
 	defer sub.Close()
 	entries, err := hoomfs.ListarEn(sub)
 	if err != nil {
+		fallo(ruta, err)
 		return 0
 	}
 	var total int64
 	for _, e := range entries {
+		hijo := ruta + "/" + e.Name()
 		efi, err := sub.Lstat(e.Name())
 		if err != nil {
+			fallo(hijo, err)
 			continue
 		}
 		switch {
 		case efi.Mode().IsRegular():
 			total += efi.Size()
 		case efi.IsDir():
-			total += pesoDe(sub, e.Name(), efi, hondo+1)
+			total += pesoDe(sub, e.Name(), hijo, efi, hondo+1, fallo)
 		}
 	}
 	return total
