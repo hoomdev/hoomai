@@ -41,7 +41,15 @@ var lckHex int
 // ruta.
 func lckVer(t *testing.T, dir string, at time.Time, status string, partial bool) (*verdict.Verdict, string) {
 	t.Helper()
-	gates := []verdict.GateResult{{Name: "test", Required: true, Status: status}}
+	return lckVerNota(t, dir, at, status, partial, "")
+}
+
+// lckVerNota es lckVer con nota en el OutputTail del gate test: no cambia su
+// estado ni el del veredicto, pero si el contenido, y con el el nombre que le
+// da verdict.Write (el hash del contenido).
+func lckVerNota(t *testing.T, dir string, at time.Time, status string, partial bool, nota string) (*verdict.Verdict, string) {
+	t.Helper()
+	gates := []verdict.GateResult{{Name: "test", Required: true, Status: status, OutputTail: nota}}
 	if partial {
 		gates = append(gates, verdict.GateResult{Name: "build", Required: true, Status: verdict.StatusSkipped})
 	}
@@ -180,12 +188,14 @@ func TestCA834_ElMasNuevoIlegible(t *testing.T) {
 // lckMismoSegundo escribe en el segundo de seg dos veredictos: primero uno
 // con created_at seg+100ms y despues otro con created_at seg+900ms cuyo
 // NOMBRE ordena antes (el orden de nombre al reves del de created_at).
+// Cada intento de despues recibe su numero y lo deja en el contenido, para
+// que el hash del nombre cambie entre intentos.
 // Devuelve (el de antes, el de despues).
-func lckMismoSegundo(t *testing.T, dir string, seg time.Time, antes, despues func(at time.Time) (*verdict.Verdict, string)) (*verdict.Verdict, *verdict.Verdict) {
+func lckMismoSegundo(t *testing.T, dir string, seg time.Time, antes func(at time.Time) (*verdict.Verdict, string), despues func(at time.Time, intento int) (*verdict.Verdict, string)) (*verdict.Verdict, *verdict.Verdict) {
 	t.Helper()
 	a, pa := antes(seg.Add(100 * time.Millisecond))
 	for i := 0; i < 200; i++ {
-		b, pb := despues(seg.Add(900 * time.Millisecond))
+		b, pb := despues(seg.Add(900*time.Millisecond), i)
 		if filepath.Base(pb) < filepath.Base(pa) {
 			if !strings.HasPrefix(filepath.Base(pb), seg.UTC().Format("2006-01-02T15-04-05Z")) ||
 				!strings.HasPrefix(filepath.Base(pa), seg.UTC().Format("2006-01-02T15-04-05Z")) {
@@ -211,6 +221,11 @@ func TestCA834_DosVeredictosEnElMismoSegundo(t *testing.T) {
 	con := func(dir, status string, partial bool) func(time.Time) (*verdict.Verdict, string) {
 		return func(at time.Time) (*verdict.Verdict, string) { return lckVer(t, dir, at, status, partial) }
 	}
+	conIntento := func(dir, status string, partial bool) func(time.Time, int) (*verdict.Verdict, string) {
+		return func(at time.Time, intento int) (*verdict.Verdict, string) {
+			return lckVerNota(t, dir, at, status, partial, fmt.Sprintf("intento %d", intento))
+		}
+	}
 	for _, c := range []struct {
 		nombre                    string
 		antes, despues            string
@@ -223,7 +238,7 @@ func TestCA834_DosVeredictosEnElMismoSegundo(t *testing.T) {
 		dir := vdtRepo(t, "")
 		// uno mas viejo, de otro segundo, que no es la referencia
 		lckVer(t, dir, lckT0, verdict.StatusFail, false)
-		a, b := lckMismoSegundo(t, dir, seg, con(dir, c.antes, false), con(dir, c.despues, c.despuesParcial))
+		a, b := lckMismoSegundo(t, dir, seg, con(dir, c.antes, false), conIntento(dir, c.despues, c.despuesParcial))
 		quiero := a
 		if c.quieroDsp {
 			quiero = b
