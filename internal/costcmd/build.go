@@ -69,8 +69,13 @@ func BuildEn(root, slug string, ahora time.Time) (Reporte, error) {
 // there is a Hoy of zeros, and an error reading it is the error
 // runcmd.MetasConIlegibles gives. hoom tablero's [1] reads it every ten
 // seconds: it reads the sidecars only, not the reviews nor the worktrees.
+//
+// The name of a run is its UTC date (lo-cerrado-no-cuesta): only the
+// sidecars whose name falls on a UTC date that ahora's day touches in its
+// location, or the date before or after those, are opened, and every one
+// whose name is not a run's.
 func HoyEn(root string, ahora time.Time) (Hoy, error) {
-	metas, _, err := runcmd.MetasConIlegibles(root)
+	metas, _, err := runcmd.MetasConIlegiblesDonde(root, nombreDeHoy(ahora))
 	if err != nil {
 		return Hoy{}, err
 	}
@@ -89,6 +94,26 @@ func HoyEn(root string, ahora time.Time) (Hoy, error) {
 		}
 	}
 	return h, nil
+}
+
+// nombreDeHoy says which run ids HoyEn opens for ahora: a name without a
+// run's date always; one with it when that date is within a day of the UTC
+// dates ahora's local day spans.
+func nombreDeHoy(ahora time.Time) func(id string) bool {
+	y, mes, d := ahora.Date()
+	loc := ahora.Location()
+	desdeLocal := time.Date(y, mes, d, 0, 0, 0, 0, loc)
+	hastaLocal := time.Date(y, mes, d+1, 0, 0, 0, 0, loc).Add(-time.Nanosecond)
+	dia := func(t time.Time) time.Time {
+		u := t.UTC()
+		return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	desde := dia(desdeLocal).AddDate(0, 0, -1)
+	hasta := dia(hastaLocal).AddDate(0, 0, 1)
+	return func(id string) bool {
+		f, ok := runcmd.FechaDelNombre(id)
+		return !ok || (!f.Before(desde) && !f.After(hasta))
+	}
 }
 
 // buildV1 is the report as it was before tablero-con-paneles.

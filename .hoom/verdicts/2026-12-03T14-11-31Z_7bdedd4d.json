@@ -1,0 +1,149 @@
+{
+  "schema": "hoom.verdict/v1",
+  "id": "2026-12-03T14-11-31Z_7bdedd4d",
+  "created_at": "2026-12-03T14:11:31.00235Z",
+  "project": "hoomai",
+  "profile": "go",
+  "policy": "strict",
+  "git": {
+    "is_repo": true,
+    "commit": "af69bd1d0514",
+    "branch": "hoom/lo-cerrado-no-cuesta",
+    "dirty": true,
+    "base": "main",
+    "changed_files": [
+      ".hoom/approvals/lo-cerrado-no-cuesta_1f75efae.json",
+      "cmd/hoom/lo_cerrado_no_cuesta_check_test.go",
+      "cmd/hoom/lo_cerrado_no_cuesta_gc_test.go",
+      "internal/boardcmd/lo_cerrado_no_cuesta_test.go",
+      "internal/costcmd/lo_cerrado_no_cuesta_test.go"
+    ],
+    "change_fingerprint": "288bdbd3236c9c30",
+    "insertions": 1815,
+    "deletions": 0
+  },
+  "gates": [
+    {
+      "name": "spec_lint",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "1738 palabras de 2000 · 13 criterios de 15 · riesgo alto · 13 ids CA-n, 1 con [verifica:] · aprobado: el tope no se mide"
+    },
+    {
+      "name": "spec_trace",
+      "required": true,
+      "status": "fail",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 150,
+      "output_tail": "criterios con comando [verifica:] FALLIDO:\nCA-837 (exit 1): grep -q \"hoom gc\" README.md \u0026\u0026 grep -q -- \"--dias\" README.md \u0026\u0026 grep -q -- \"--borrar\" README.md\nAccion: corrige el comando o el entorno; exit 0 = criterio trazado.",
+      "notes": "775 archivos de test escaneados"
+    },
+    {
+      "name": "spec_approved",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 1,
+      "notes": "aprobado por Henry Orellana \u003chenry.orellana@oceansbits.com\u003e (2026-12-03, sha 1f75efae)"
+    },
+    {
+      "name": "findings_open",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 844,
+      "notes": "0 abiertos que bloquean (block_on: high) · alcance: tarea lo-cerrado-no-cuesta + sin tarea (120 de otras tareas no cuentan) · no bloquean: 2 medium, 3 low"
+    },
+    {
+      "name": "build",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go build ./...",
+      "exit_code": 0,
+      "duration_ms": 2546
+    },
+    {
+      "name": "lint",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "golangci-lint run ./...",
+      "exit_code": 0,
+      "duration_ms": 1244,
+      "output_tail": "0 issues."
+    },
+    {
+      "name": "static",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go vet ./...",
+      "exit_code": 0,
+      "duration_ms": 3090
+    },
+    {
+      "name": "security",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "sh .hoom/semgrep/gate.sh",
+      "exit_code": 0,
+      "duration_ms": 21756
+    },
+    {
+      "name": "arch",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "Opcional: arch-go con arch-go.yml (reglas de dependencias entre paquetes)."
+    },
+    {
+      "name": "test",
+      "required": true,
+      "status": "fail",
+      "scope": "diff",
+      "command": "go test -timeout 10m ./cmd/hoom ./internal/boardcmd ./internal/costcmd",
+      "exit_code": 1,
+      "duration_ms": 565887,
+      "output_tail": "...[truncado]...\ntimeout d          Tiempo limite, entre 1m y 12h; vacio =\n                               agents.\u003crol\u003e.timeout o 30m\n        \n        Flags de serve:\n          --addr host:puerto   Direccion de escucha (default 127.0.0.1:4666, solo loopback)\n        \n        'hoom task list --json' emite el estado de las tareas como JSON en stdout.\n        \n        Flags de review (no emite veredicto ni juzga el codigo: eso es de verify):\n          --provider \u003cp\u003e       Provider de la review; vacio = el primero instalado que\n                               sostenga el contrato y NO sea el del writer\n          --lens \u003cl\u003e           risk|reliability|resilience|readability; vacio = la\n                               regla del contrato 06 sobre la evidencia: el riesgo\n                               efectivo y las lineas de producto del cambio\n          --model \u003cm\u003e          Modelo del reviewer, en el vocabulario del provider;\n                               vacio = review.model de hoom.yaml o el del provider\n          --effort \u003ce\u003e         Esfuerzo del reviewer, en el vocabulario del provider;\n                               vacio = review.effort de hoom.yaml o el del provider\n          --same-provider      Revisar con el MISMO provider que escribio (queda\n                               marcado 'no-cruzada'); igual review.same_provider: true\n          --desde \u003ccommit\u003e     Revisa solo de ese commit a HEAD (ancestro de HEAD); el\n                               registro dice la cobertura: completa, delta o parcial\n          --delta              Revisa solo lo que cambio desde la ultima review\n                               completa o delta de la tarea (no va con --desde)\n          --base \u003cref\u003e         Base de la review; vacio = base_branch del hoom.yaml\n                               del proyecto. Nunca sale del hoom.yaml de la rama\n          --json               Emite el resultado de la review como JSON en stdout\n        \n        Filosofia: veredicto ROJO = exit code 1. La narracion del agente no cuenta;\n        solo cuenta la evidencia. Gates ausentes se declaran en amarillo, jamas se ocultan.\nFAIL\nFAIL\tgithub.com/hoomdev/hoomai/cmd/hoom\t162.661s\n--- FAIL: TestCA832_ElTableroNoCalculaColasDeLasTarjetasCerradas (5.05s)\n    lo_cerrado_no_cuesta_test.go:246: CA-832: el tablero no lanza git por las reviews de la tarjeta cerrada cerrada (commit 3bc34c59a55a817e5de234edfa6221e196db1fc1):\n        -c core.fsmonitor=false merge-base --is-ancestor 3bc34c59a55a817e5de234edfa6221e196db1fc1 6af8abd0bcab6782fbf41651a90f527bc1f7eb7c\n        -c core.fsmonitor=false merge-base --is-ancestor 3a7255788c47c57461450bb6d6095d978d505b9b 3bc34c59a55a817e5de234edfa6221e196db1fc1\n        -c core.fsmonitor=false -c core.quotePath=false diff --numstat -z --no-renames --no-ext-diff --no-textconv 3bc34c59a55a817e5de234edfa6221e196db1fc1 6af8abd0bcab6782fbf41651a90f527bc1f7eb7c -- . :(exclude,glob).hoom/approvals/*.json :(exclude,glob).hoom/findings/*.json :(exclude,glob).hoom/reviews/*.json :(exclude,glob).hoom/verdicts/*.json :(exclude,glob).hoom/items/*.yaml :(exclude,glob).hoom/specs/*.md :(exclude,glob).hoom/intake/** :(exclude,glob).hoom/ratche[t].json :(exclude,glob).hoom/.gitignor[e] :(exclude,glob).hoom/cache/** :(exclude,glob).hoom/worktrees/** :(exclude,glob).hoom/runs/** :(exclude,glob).hoom/isolated/** :(exclude,glob).hoom/envelopes/**\n--- FAIL: TestCA833_ReviewIDDeUnaTarjetaConHechoEnEsVacio (2.69s)\n    lo_cerrado_no_cuesta_test.go:330: CA-833: el review_id de una tarjeta con hecho_en es \"\" aunque su ultima review (20260922T160000_c833aa) cubra HEAD: \"20260922T160000_c833aa\"\nFAIL\nFAIL\tgithub.com/hoomdev/hoomai/internal/boardcmd\t564.816s\n--- FAIL: TestCA835_ElNombreMandaYLoQueNoEsNombreDeRunSeLee (0.00s)\n    lo_cerrado_no_cuesta_test.go:216: CA-835 (UTC-12): un meta con nombre de hace 10 (o dentro de 10) dias y created_at de hoy no suma: quiero {Runs:2 CostoUSD:1 SinCosto:1}, fue {Runs:4 CostoUSD:193 SinCosto:1}\nFAIL\nFAIL\tgithub.com/hoomdev/hoomai/internal/costcmd\t4.596s\nFAIL"
+    },
+    {
+      "name": "mutation",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "partial": "Gremlins es menos maduro que Infection/Pitest y no soporta scoping por diff nativo.",
+      "notes": "Cobertura parcial DECLARADA. Correr acotado por paquete cuando sea posible."
+    }
+  ],
+  "summary": {
+    "pass": 7,
+    "fail": 2,
+    "error": 0,
+    "absent": 2,
+    "skipped": 0
+  },
+  "verdict": "red",
+  "spec": "/Users/hoommac/Documents/proyects/hoomai/.hoom/worktrees/lo-cerrado-no-cuesta/.hoom/specs/lo-cerrado-no-cuesta.md",
+  "riesgo": {
+    "declarado": "alto",
+    "efectivo": "alto",
+    "motivo": "declarado alto"
+  },
+  "tamano": {
+    "producto": 0,
+    "pruebas": 1809,
+    "hoom": 6
+  }
+}

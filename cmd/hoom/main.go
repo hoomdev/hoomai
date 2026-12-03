@@ -31,6 +31,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/encierro"
 	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/finding"
+	"github.com/hoomdev/hoomai/internal/gccmd"
 	"github.com/hoomdev/hoomai/internal/gitx"
 	"github.com/hoomdev/hoomai/internal/initcmd"
 	"github.com/hoomdev/hoomai/internal/itemcmd"
@@ -115,6 +116,10 @@ Comandos:
               USD equivalente API y movimiento de las ventanas de 5h y de la
               semana; con <slug>, por rol y por ronda de review; solo lee
               [<slug>] [--json]
+  gc          Lo terminado deja de ocupar disco: lista (y con --borrar borra)
+              la narracion .jsonl de los runs terminados hace mas de --dias
+              dias (30 por defecto; el .meta.json queda) y lista lo ajeno de
+              .hoom/cache, que nunca borra [--borrar] [--dias <n>] [dir]
   roles       Matriz de enforcement: que puede leer, escribir y ejecutar cada
               rol con cada provider, con que mecanismo y en que categoria
               (ENFORCED|POST-VERIFIED|BEST-EFFORT|UNSUPPORTED)
@@ -310,6 +315,8 @@ func main() {
 		err = cmdBoard(args)
 	case "costo":
 		err = cmdCosto(args)
+	case "gc":
+		err = cmdGc(args)
 	case "roles":
 		err = cmdRoles(args)
 	case "context":
@@ -1165,6 +1172,28 @@ func cmdCosto(args []string) error {
 		return nil
 	}
 	costcmd.Render(os.Stdout, rep, opt.Slug != "")
+	return nil
+}
+
+// cmdGc is hoom gc (lo-cerrado-no-cuesta): it lists, and with --borrar
+// deletes, the narration of the runs that ended long ago; what hoom did not
+// write in .hoom/cache is only listed. Exit 1 when a file could not go.
+func cmdGc(args []string) error {
+	opt, err := gccmd.ParseArgs(args)
+	if errors.Is(err, cliargs.ErrHelp) {
+		fmt.Println(gccmd.UsageText)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	exit, err := gccmd.Run(opt, time.Now(), os.Stdout, os.Stderr)
+	if err != nil {
+		return err
+	}
+	if exit != 0 {
+		os.Exit(exit)
+	}
 	return nil
 }
 

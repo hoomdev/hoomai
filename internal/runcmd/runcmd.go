@@ -519,10 +519,19 @@ func MetasErr(root string) ([]Meta, error) {
 // "<name>: <why>" each, for whoever counts them and goes on (`hoom costo`):
 // the error is only a runs directory that cannot be listed.
 func MetasConIlegibles(root string) ([]Meta, []string, error) {
+	return MetasConIlegiblesDonde(root, nil)
+}
+
+// MetasConIlegiblesDonde is MetasConIlegibles over the sidecars whose run id
+// passes quiere (nil: all of them): the others are not even opened
+// (lo-cerrado-no-cuesta, HoyEn por nombre).
+func MetasConIlegiblesDonde(root string, quiere func(id string) bool) ([]Meta, []string, error) {
 	var out []Meta
 	var sinLeer []string
 	err := hoomfs.RecorrerDirectorio(root, []string{".hoom", "runs"},
-		func(n string) bool { return strings.HasSuffix(n, ".meta.json") }, maxMeta,
+		func(n string) bool {
+			return strings.HasSuffix(n, ".meta.json") && (quiere == nil || quiere(strings.TrimSuffix(n, ".meta.json")))
+		}, maxMeta,
 		func(e hoomfs.Entrada) {
 			if e.Err != nil {
 				sinLeer = append(sinLeer, fmt.Sprintf("%s: %v", e.Nombre, e.Err))
@@ -1157,6 +1166,22 @@ func Active(root, dir string) (string, bool) {
 		return ids[0], true
 	}
 	return "", false
+}
+
+// nombreRunRe is the shape newID gives a run: <AAAAMMDD>T<HHMMSS>_<hex>, UTC.
+var nombreRunRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}_[0-9a-f]+$`)
+
+// FechaDelNombre is the UTC date (midnight UTC) a run id carries when it has
+// newID's shape and a real date and time; ok false for any other name.
+func FechaDelNombre(id string) (time.Time, bool) {
+	if !nombreRunRe.MatchString(id) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("20060102T150405", id[:15])
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), true
 }
 
 func newID() string {
