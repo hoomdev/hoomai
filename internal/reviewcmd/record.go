@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/encierro"
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 )
@@ -173,9 +174,11 @@ func RecordsErr(dir string) ([]Record, []string, error) {
 	out, warnings := []Record{}, []string{}
 	// down by descriptors and as regular files: a record that is a FIFO or
 	// a symlink to another project is not read (finding 53c2af)
-	err := hoomfs.RecorrerDirectorio(dir, []string{".hoom", RecordsDir},
+	// the loose files and the records of the task files, as one directory
+	// (lo-archivado-se-lee)
+	lec, err := archivo.Recorrer(dir, RecordsDir,
 		func(n string) bool { return strings.HasSuffix(n, ".json") }, maxRecord,
-		func(e hoomfs.Entrada) {
+		func(e archivo.Entrada) {
 			if e.Err != nil {
 				warnings = append(warnings, fmt.Sprintf("registro de review ilegible %s: %v", e.Nombre, e.Err))
 				return
@@ -187,6 +190,7 @@ func RecordsErr(dir string) ([]Record, []string, error) {
 			}
 			out = append(out, r)
 		})
+	warnings = append(warnings, lec.Avisos...)
 	if err != nil {
 		return out, warnings, err
 	}

@@ -94,7 +94,7 @@ func gate(root, blockOn, specPath string, d DelVerify) (res verdict.GateResult) 
 	motivos := map[string]string{} // los de los casos 2, 3 y 4 de Bloquea
 	quiet := map[string]int{}      // abiertos que no bloquean, por severidad
 	others := 0
-	broken := append([]string{}, sc.broken...)
+	broken := append(append([]string{}, sc.broken...), sc.archivo...)
 	for _, it := range sc.items {
 		if it.Status != StatusOpen {
 			continue

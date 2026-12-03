@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/gitx"
 )
 
@@ -95,7 +96,8 @@ func approveSum(root, specPath, sum string) (rec Record, already bool, err error
 	}
 	name := specSlug(specPath) + "_" + sum[:8]
 	target := filepath.Join(dir(root), name+".json")
-	if _, serr := os.Stat(target); serr == nil {
+	// nothing writes a loose file on an archived ruta (lo-archivado-se-lee)
+	if _, serr := os.Stat(target); serr == nil || archivado(root, name+".json") {
 		// the name is another spec's record: this one gets its own
 		h := sha256.Sum256([]byte(relSpec(root, specPath)))
 		target = filepath.Join(dir(root), name+"_"+hex.EncodeToString(h[:4])+".json")
@@ -128,6 +130,16 @@ func approveSum(root, specPath, sum string) (rec Record, already bool, err error
 	return rec, false, nil
 }
 
+// maxRecord caps one archived approval record (a loose one is read whole).
+const maxRecord = 256 << 20
+
+// archivado says whether some task file of root holds the approval named
+// nombre.
+func archivado(root, nombre string) bool {
+	_, ok := archivo.Buscar(root, ".hoom/approvals/"+nombre, maxRecord)
+	return ok
+}
+
 // Status reports the spec's approval state against its CURRENT content:
 // aprobado (a record matches the hash), invalidado (records exist for this
 // spec but the content changed), or no-aprobado (no record at all).
@@ -142,14 +154,12 @@ func Status(root, specPath string) (string, *Record, error) {
 // statusSum is Status of the content whose hash is sum.
 func statusSum(root, specPath, sum string) (string, *Record, error) {
 	entries, err := os.ReadDir(dir(root))
-	if os.IsNotExist(err) {
-		return StatusNotApproved, nil, nil
-	}
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return "", nil, err
 	}
-	spec := relSpec(root, specPath)
-	var newest *Record
+	// the loose records, and after them the ones that only exist archived
+	// (lo-archivado-se-lee): an archived approval counts as a loose one
+	var contenidos [][]byte
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -158,6 +168,19 @@ func statusSum(root, specPath, sum string) (string, *Record, error) {
 		if rerr != nil {
 			continue
 		}
+		contenidos = append(contenidos, raw)
+	}
+	for _, e := range archivo.SoloArchivados(root, "approvals", maxRecord) {
+		if e.Err == nil {
+			contenidos = append(contenidos, e.Contenido)
+		}
+	}
+	if len(contenidos) == 0 {
+		return StatusNotApproved, nil, nil
+	}
+	spec := relSpec(root, specPath)
+	var newest *Record
+	for _, raw := range contenidos {
 		var rec Record
 		// a record names its spec as it was given: `./.hoom/specs/x.md` is
 		// .hoom/specs/x.md (finding 7bd189)

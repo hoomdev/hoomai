@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hoomdev/hoomai/internal/approval"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/providers"
@@ -573,12 +574,8 @@ func (c *contexto) reloj(t *Tarea) {
 // .hoom/approvals/ whose spec is .hoom/specs/<slug>.md; nil without one. A
 // record that cannot be read is not an approval.
 func firmadaEn(root, slug string) *time.Time {
-	entries, err := os.ReadDir(filepath.Join(root, ".hoom", "approvals"))
-	if err != nil {
-		return nil
-	}
-	spec := ".hoom/specs/" + slug + ".md"
-	var out *time.Time
+	entries, _ := os.ReadDir(filepath.Join(root, ".hoom", "approvals"))
+	var contenidos [][]byte
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -587,6 +584,17 @@ func firmadaEn(root, slug string) *time.Time {
 		if err != nil {
 			continue
 		}
+		contenidos = append(contenidos, raw)
+	}
+	// an archived approval counts as a loose one (lo-archivado-se-lee)
+	for _, e := range archivo.SoloArchivados(root, "approvals", 256<<20) {
+		if e.Err == nil {
+			contenidos = append(contenidos, e.Contenido)
+		}
+	}
+	spec := ".hoom/specs/" + slug + ".md"
+	var out *time.Time
+	for _, raw := range contenidos {
 		var rec approval.Record
 		if json.Unmarshal(raw, &rec) != nil || rec.Spec != spec || rec.ApprovedAt.IsZero() {
 			continue

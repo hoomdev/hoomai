@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"sort"
 
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 )
 
@@ -37,29 +38,59 @@ func UltimoCompleto(projectDir string) (ref *Verdict, alguno bool, warnings []st
 }
 
 // ultimoPorNombre is UltimoCompleto's walk by names; ok false when it has to
-// read them all.
+// read them all. The archived verdicts of the task files enter the walk by
+// their names, as the loose ones (lo-archivado-se-lee): the reference is the
+// one LatestComplete gives over the union.
 func ultimoPorNombre(projectDir string) (ref *Verdict, alguno bool, warnings []string, ok bool, err error) {
+	a := archivo.Leer(projectDir)
 	r, err := hoomfs.AbrirRuta(projectDir, ".hoom", "verdicts")
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil, true, nil
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		r = nil
+	case err != nil:
 		return nil, false, nil, false, err
+	default:
+		defer r.Close()
 	}
-	defer r.Close()
-	entries, err := hoomfs.ListarEn(r)
-	if err != nil {
-		return nil, false, nil, false, err
-	}
+	sueltos := map[string]bool{}
 	var nombres []string
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	if r != nil {
+		entries, err := hoomfs.ListarEn(r)
+		if err != nil {
+			return nil, false, nil, false, err
 		}
-		if !EsNombre(e.Name()) {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if !EsNombre(e.Name()) {
+				return nil, false, nil, false, nil
+			}
+			sueltos[e.Name()] = true
+			nombres = append(nombres, e.Name())
+		}
+	}
+	for _, n := range a.Nombres("verdicts") {
+		if !EsNombre(n) {
 			return nil, false, nil, false, nil
 		}
-		nombres = append(nombres, e.Name())
+		if !sueltos[n] {
+			nombres = append(nombres, n)
+		}
+	}
+	// leer is the verdict that counts for nombre: the loose one or the
+	// archived record (archivo.Archivados.Resolver)
+	leer := func(nombre string) ([]byte, error) {
+		var e archivo.Entrada
+		var avisos []string
+		if sueltos[nombre] {
+			raw, err := hoomfs.LeerRegularEn(r, nombre, maxVerdict)
+			e, avisos = a.Resolver("verdicts", nombre, &hoomfs.Entrada{Nombre: nombre, Contenido: raw, Err: err}, maxVerdict)
+		} else {
+			e, avisos = a.Resolver("verdicts", nombre, nil, maxVerdict)
+		}
+		warnings = append(warnings, avisos...)
+		return e.Contenido, e.Err
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(nombres)))
 	for i := 0; i < len(nombres); {
@@ -68,7 +99,7 @@ func ultimoPorNombre(projectDir string) (ref *Verdict, alguno bool, warnings []s
 		var mejor *Verdict
 		mejorNombre := ""
 		for ; j < len(nombres) && nombres[j][:len(idFecha)] == seg; j++ {
-			raw, err := hoomfs.LeerRegularEn(r, nombres[j], maxVerdict)
+			raw, err := leer(nombres[j])
 			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("veredicto ilegible %s: %v", nombres[j], err))
 				continue
