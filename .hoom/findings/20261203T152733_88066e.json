@@ -1,0 +1,11 @@
+{
+  "id": "20261203T152733_88066e",
+  "created_at": "2026-12-03T15:27:33.368388Z",
+  "severity": "high",
+  "lens": "reliability",
+  "file": "cmd/hoom/lo_cerrado_no_cuesta_check_test.go",
+  "description": "INTRODUCIDO en cmd/hoom/lo_cerrado_no_cuesta_check_test.go:184-202 (fixture lckMismoSegundo): el CI del PR 118 (run 47133697201, go test ./... en Linux) falla solo en TestCA834_DosVeredictosEnElMismoSegundo con \"fixture: no consegui un nombre que ordene antes que ...\", y en la Mac falla 10 de 10 con go test ./cmd/hoom -run TestCA834_DosVeredictosEnElMismoSegundo -count=10. Causa: el reintento de 200 veces escribe con verdict.Write el mismo contenido en cada intento (mismo created_at, mismos gates, mismo repo; la huella de git excluye .hoom/verdicts, internal/gitx/gitx.go:456), y verdict.Write nombra por el sha256 del contenido (internal/verdict/verdict.go:259-260): el nombre no cambia entre intentos y pasar depende del azar del hash del commit del repo de prueba. Los veredictos verdes de la tarea pasaron por suerte. Correccion: que cada intento escriba contenido distinto (sin cambiar lo que el test exige); es un test del test-writer, asi que lo corrige el test-writer.",
+  "author": "orquestador@claude",
+  "fingerprint": "553d0eb821e2ed6f",
+  "task": "lo-cerrado-no-cuesta"
+}
