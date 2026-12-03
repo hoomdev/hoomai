@@ -1,0 +1,70 @@
+{
+  "id": "20261203T150022_49dea9",
+  "created_at": "2026-12-03T15:00:22.306643Z",
+  "task": "lo-cerrado-no-cuesta",
+  "spec": ".hoom/specs/lo-cerrado-no-cuesta.md",
+  "fingerprint": "553d0eb821e2ed6f",
+  "verdict_id": "2026-12-03T14-58-20Z_5774eeef",
+  "verdict": "green",
+  "lenses": [
+    "risk",
+    "reliability",
+    "resilience"
+  ],
+  "provider": "codex",
+  "writer": "claude",
+  "cross": "cruzada",
+  "writers_declared": [],
+  "findings": [],
+  "model": "gpt-6.1-sol",
+  "nivel": "medio",
+  "effort": "high",
+  "isolated": true,
+  "evidence_bytes": 14703,
+  "evidence_sha256": "13b97861b1175a5d0e37a2e8858893d08fcccea2a0c2740a710ba99a6cd9cf28",
+  "usage": [
+    {
+      "lens": "risk",
+      "input_tokens": 151166,
+      "cached_input_tokens": 128384,
+      "output_tokens": 943,
+      "turns": 1
+    },
+    {
+      "lens": "reliability",
+      "input_tokens": 120799,
+      "cached_input_tokens": 98560,
+      "output_tokens": 1209,
+      "turns": 1
+    },
+    {
+      "lens": "resilience",
+      "input_tokens": 168542,
+      "cached_input_tokens": 140288,
+      "output_tokens": 1163,
+      "turns": 1
+    }
+  ],
+  "runs": [
+    {
+      "lens": "risk",
+      "run": "20261203T145856_e4922b"
+    },
+    {
+      "lens": "reliability",
+      "run": "20261203T145935_4b6744"
+    },
+    {
+      "lens": "resilience",
+      "run": "20261203T145856_62be7b"
+    }
+  ],
+  "desde": "2265ee7496469c95a80064b219c1a1a71bd8442a",
+  "hasta": "7130333aca06beb94feb927cf258e74a04660a8c",
+  "cobertura": "delta",
+  "desde_review": "20261203T144727_35bdcf",
+  "base": "main",
+  "riesgo": "alto",
+  "riesgo_motivo": "declarado alto",
+  "lentes_motivo": "riesgo alto: las 4 lentes (sobre el rango); una delta no corre readability"
+}

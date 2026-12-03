@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261203T152733_88066e",
+  "as": "corregido",
+  "evidence": "Corregido por el test-writer (run 20261203T153411_0d41be, pedido directo autorizado por Hoom al tope de rondas): en cmd/hoom/lo_cerrado_no_cuesta_check_test.go, lckMismoSegundo pasa el numero de intento a despues() y lckVerNota lo deja en el OutputTail del gate test, que no cambia el estado del gate ni del veredicto pero si el contenido y con el el hash del nombre; las aserciones del test no cambian. Antes: go test ./cmd/hoom -run TestCA834_DosVeredictosEnElMismoSegundo -count=10 fallaba 10 de 10 en la Mac con \"fixture: no consegui un nombre que ordene antes\", igual que el CI del PR 118 (run 47133697201). Despues: go test ./cmd/hoom -run TestCA834 -count=20 (los 7 tests de CA-834) da ok en 339 s, 0 fallos. Veredicto del test-writer 2026-12-03T15-37-29Z_05277091: todo en verde salvo findings_open (este hallazgo).",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-03T15:43:43.76195Z"
+}

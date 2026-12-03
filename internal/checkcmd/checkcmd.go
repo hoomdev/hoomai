@@ -5,6 +5,9 @@
 package checkcmd
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/hoomdev/hoomai/internal/gitx"
 	"github.com/hoomdev/hoomai/internal/verdict"
 )
@@ -68,33 +71,40 @@ func (r Result) ExitCode() int {
 	return 1
 }
 
-// Run evaluates the check for the project rooted at root against base.
+// Run evaluates the check for the project rooted at root against base. It
+// reads the verdicts from the newest name down and stops at the reference
+// (verdict.UltimoCompleto): the same reference as reading them all, and only
+// the unreadable ones it got to read are said on stderr (lo-cerrado-no-cuesta,
+// P4).
 func Run(root, base string) (Result, error) {
 	git := gitx.Snapshot(root, base)
-	all, err := verdict.LoadAll(root)
+	ref, alguno, warnings, err := verdict.UltimoCompleto(root)
+	for _, w := range warnings {
+		fmt.Fprintln(os.Stderr, "hoom:", w)
+	}
 	if err != nil {
 		return Result{}, err
 	}
-	return conGit(git, all), nil
+	return conRef(git, ref, alguno), nil
 }
 
 // RunCon is Run on the verdicts all already read (verdict.LoadAll's order,
 // oldest first): it reads none and writes nothing.
 func RunCon(root, base string, all []*verdict.Verdict) (Result, error) {
-	return conGit(gitx.Snapshot(root, base), all), nil
+	return conRef(gitx.Snapshot(root, base), verdict.LatestComplete(all), len(all) > 0), nil
 }
 
-// conGit is the check of the tree git against the verdicts all.
-func conGit(git gitx.Info, all []*verdict.Verdict) Result {
+// conRef is the check of the tree git against the reference last, the
+// newest COMPLETE verdict: a --gate diagnostic can never become the
+// reference, neither for a false green nor a false red. alguno says whether
+// there is any verdict at all (only partial ones when last is nil).
+func conRef(git gitx.Info, last *verdict.Verdict, alguno bool) Result {
 	res := Result{FingerprintNow: git.ChangeFingerprint}
-	if len(all) == 0 {
+	if !alguno {
 		res.Reason = ReasonNoVerdict
 		res.Action = "ejecuta 'hoom verify'"
 		return res
 	}
-	// The reference is the newest COMPLETE verdict: a --gate diagnostic can
-	// never become the reference, neither for a false green nor a false red.
-	last := verdict.LatestComplete(all)
 	if last == nil {
 		res.Reason = ReasonOnlyPartial
 		res.Action = "ejecuta 'hoom verify' completo (sin --gate): los veredictos parciales no son referencia"

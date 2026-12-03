@@ -518,6 +518,14 @@ func (t *tree) tail(base, hasta string) *ReviewTail {
 	return &rt
 }
 
+// cerrada says whether the card is closed: it has hecho_en, or it is a card
+// from before the cabin that its evidence holds. A closed card computes no
+// review tails, so it launches no git for its reviews and its review_id is ""
+// (lo-cerrado-no-cuesta, P2).
+func cerrada(ev Evidence) bool {
+	return ev.Item.HechoEn != nil || (ev.Item.Historico != "" && ev.HistoricaSostenida)
+}
+
 // colasDe reads the tails the board needs, newest first: those of the
 // records a delta could continue (reviewcmd.Encadenable), which include every
 // record that could cover the card, stopping at the first that covers it.
@@ -751,7 +759,12 @@ func (g *gatherer) gatherIn(it item.Item) (Evidence, string, *tree) {
 			ev.Reviews = append(ev.Reviews, r)
 		}
 	}
-	ev.ReviewTails = colasDe(t, g.base, ev)
+	// a card from before the cabin: whether its historico still holds it,
+	// known before its tails, which a closed card does not read
+	g.sostenHistorica(&ev, dir)
+	if !cerrada(ev) {
+		ev.ReviewTails = colasDe(t, g.base, ev)
+	}
 	var cardFindings []finding.Item
 	for _, f := range t.allFindings(g.base) {
 		if f.Task != s {
@@ -764,8 +777,6 @@ func (g *gatherer) gatherIn(it item.Item) (Evidence, string, *tree) {
 	}
 	ev.UnreadableFindings = t.unreadable
 	ev.Subidas = t.subidas
-	// a card from before the cabin: whether its historico still holds it
-	g.sostenHistorica(&ev, dir)
 
 	if ev.Worktree {
 		if err := taskcmd.Ready(g.root, s, g.base); err != nil {

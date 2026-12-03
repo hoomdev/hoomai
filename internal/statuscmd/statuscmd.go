@@ -319,7 +319,14 @@ func activeRuns(root string) []RunView {
 			continue
 		}
 		rv := RunView{ID: strings.TrimSuffix(e.Name(), ".jsonl")}
-		if meta, ok := metas[rv.ID]; ok {
+		meta, conMeta := metas[rv.ID]
+		if conMeta && meta.Status != "" && meta.Status != runcmd.StatusRunning {
+			// the sidecar closed the run: it is not active whatever its
+			// narration says, and what hoom gc leaves (the meta without its
+			// narration) lists the same (lo-cerrado-no-cuesta, CA-831)
+			continue
+		}
+		if conMeta {
 			rv.Provider, rv.Role, rv.Task = meta.Provider, meta.Role, meta.Task
 			rv.Isolated, rv.Usage = meta.Isolated, meta.Usage
 		}

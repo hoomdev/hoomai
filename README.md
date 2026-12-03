@@ -182,6 +182,7 @@ La narracion del agente no cuenta; solo cuenta la evidencia.
 | `hoom board doctor [--json]` | Donde la evidencia no es coherente, cada problema con su accion exacta: spec editado despues de aprobarlo, espacio de trabajo con cambios sin veredicto para su huella, verde cuya huella ya no es la del arbol, hallazgo high en Tu aceptacion (un bug de hoom, y lo dice), sobres huerfanos, items sin spec hace mas de 14 dias y veredictos o hallazgos de una tarea sin item. Solo lee y sale con 0: los que bloquean son `verify` y `check` |
 | `hoom tablero` | El tablero en la terminal, a pantalla completa, con el teclado y el mouse: arriba TU SIGUIENTE PASO y, debajo, las tarjetas por quien tiene la pelota (TE TOCA, CORRIENDO, DETENIDA, EN COLA, HECHO) con el detalle de la elegida; la misma derivacion que `hoom board --json` y el Studio, releida cada 2 segundos. Cada accion, salvo `u`, muestra en un modal el comando que se va a ejecutar y ejecuta un verbo de la tarjeta (`hoom pedir`, `aprobar`, `guardar`, `integrar`, `reanudar`, `usar`) como proceso propio; Seguir solo (`P`) lanza `hoom piloto <slug>`, que sigue aunque se cierre el tablero. Sin terminal sale con 2 y dice `hoom board`. Ver [El tablero en la terminal](#el-tablero-en-la-terminal) |
 | `hoom costo [<slug>] [--json]` | Lo que costo cada tarea hasta quedar aceptada, solo leyendo la evidencia. Sin slug, primero `hoy: <usd> USD en <n> trabajos` (los runs que empezaron hoy en la hora local; `hoy: sin trabajos` si no hay) y despues una linea por tarea con runs o reviews, de la mas reciente a la mas vieja: estado, rondas de review y, por provider, tokens, USD equivalente API y ventana. Con slug, el desglose por rol y por ronda de review y el total por provider. `--json` emite el mismo reporte (sin slug, con `"hoy"`: runs, costo_usd y sin_costo). Lo que falta dice `sin dato`; un slug sin runs ni reviews sale con 1 |
+| `hoom gc [--borrar] [--dias <n>] [dir]` | Lo terminado deja de ocupar disco. Sin `--borrar` solo lista, una linea por entrada: la narracion `.hoom/runs/<id>.jsonl` de cada run terminado hace mas de `--dias` dias (30 por defecto) y lo ajeno de `.hoom/cache/`. Con `--borrar` borra exactamente esas narraciones; ver la seccion "Limpiar lo terminado (hoom gc)" |
 | `hoom roles [--role r] [--provider p] [--json]` | Matriz de enforcement: que puede leer, escribir y ejecutar cada rol con cada provider, con que mecanismo (deny de tools, sandbox, arbol ciego, gate post-run) y en que categoria: ENFORCED, POST-VERIFIED, BEST-EFFORT o UNSUPPORTED |
 | `hoom agents` | Instala los 10 contratos de agentes en `.hoom/agents/` y ata `AGENTS.md` |
 | `hoom agents --target all` | Genera ademas los subagentes NATIVOS de Claude Code, OpenCode, Codex y Gemini CLI |
@@ -462,6 +463,36 @@ altera veredictos ni exit codes, y el status es de solo lectura. El panel
 muestra lo que puede probar y rotula lo que no sabe: una corrida muda sin
 cierre es un "posible huerfano", y un run sin datos de delegacion dice
 "sin delegacion visible" — nunca un rol inventado.
+
+## Limpiar lo terminado (hoom gc)
+
+`.hoom/runs` guarda la narracion de cada run y nada vence solo. `hoom gc`
+lista lo que ya no hace falta y, solo si se lo pides, lo borra:
+
+```
+hoom gc [--borrar] [--dias <n>] [dir]
+```
+
+- Sin `--borrar` no borra nada: lista y sale con 0. Con `--borrar` borra
+  exactamente lo que listaria.
+- `--dias` vale 30 si falta y tiene que ser un entero mayor que 0.
+- Se borra solo la narracion `.hoom/runs/<id>.jsonl` de un run cuyo
+  `.meta.json` se lee, terminado (status distinto de `running`) hace mas de
+  `--dias` dias. El `.meta.json` queda: es el costo de `hoom costo`, y el run
+  sigue en `hoom status`, en el tablero y en `hoom costo`. La vista del run
+  pasa a decir `run no encontrado: <id>`.
+- Lo de `.hoom/cache/` que hoom no escribe (todo menos `locks/`,
+  `verify-live.jsonl`, `cockpit-*.kdl` y `tablero/`) sale como `ajeno`, con
+  su tamano y su fecha, y nunca se borra, ni con `--borrar`: borralo tu si ya
+  no sirve.
+- No se borra nunca: `.hoom/cache/locks/` (el candado del kernel),
+  `verify-live.jsonl`, `.hoom/envelopes`, `.hoom/worktrees`, `.hoom/isolated`,
+  un run sin meta legible, nada fuera de `.hoom/` y nada a traves de un enlace
+  simbolico.
+- Un archivo que no se puede borrar dice `no se pudo borrar <ruta>: <error>`,
+  se sigue con el resto y el exit es 1.
+
+En un worktree de tarea actua sobre el `.hoom/` de ese arbol.
 
 ## El cockpit (hoom cockpit)
 
