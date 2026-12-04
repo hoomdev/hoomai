@@ -4,7 +4,8 @@
 // procesos y filtros de git de unix: un sellado a la vez por proyecto
 // (CA-868), la huella con una aprobacion solo archivada y un filtro `clean`
 // que no responde, acotada por gitx.TopeListado y sin dejar procesos vivos
-// (CA-872), y un archivo de tarea que es un enlace simbolico (CA-866).
+// (CA-872), un archivo de tarea que es un enlace simbolico (CA-866) y los
+// git del sellado ante un core.fsmonitor que no termina (hallazgo 0f4078).
 //
 // Escritos desde el spec, sin leer la implementacion. Usan los ayudantes de
 // lo_cerrado_se_archiva_test.go. Todo identificador lleva el prefijo lcs.
@@ -272,40 +273,73 @@ func TestCA866_ArchivoDeTareaQueEsUnEnlace(t *testing.T) {
 	lcsSiguenSueltos(t, "CA-866", dir, p.sella["precios"])
 }
 
-// Hallazgo 0f4078: el sellado no corre el core.fsmonitor del repositorio
-// (git lo arrancaria en git status y un hook que no termina colgaria el
-// sellado con el lock tomado): hoom archivar --si termina, sella y el hook
-// nunca corrio.
+// lcsMatarPids mata (SIGKILL) cada pid anotado en el archivo pids.
+func lcsMatarPids(pids string) {
+	raw, _ := os.ReadFile(pids)
+	for _, l := range strings.Fields(string(raw)) {
+		if n, err := strconv.Atoi(l); err == nil {
+			_ = syscall.Kill(n, syscall.SIGKILL)
+		}
+	}
+}
+
+// Hallazgo 0f4078: los git del sellado no se cuelgan por un hook del
+// repositorio. Con core.fsmonitor apuntando a un script que no termina (y
+// deja un hijo), `hoom archivar demo --si` termina, sella la tarea entera y
+// el hook nunca corrio (el sellado no lo arranca: core.fsmonitor queda
+// desactivado en sus git). Antes, el fixture prueba que ese hook de verdad
+// cuelga un `git status` comun: si no, el test no probaria nada. Despues, el
+// lock del proyecto quedo libre: otro sellado anda.
 func TestHallazgo0f4078_ElSelladoNoCorreElFsmonitor(t *testing.T) {
 	bin := qcHoom(t)
 	dir := vdtRepo(t, lalBlockOn)
 	lcsItem(t, dir, "demo", "Demo", true)
+	id := lcsCerrado(t, bin, dir, "low", "demo")
 	rv := lcsReview(t, dir, "20261121T101500_c00001", "demo", ".hoom/specs/demo.md", "", lcsT0)
-	lcsCommit(t, dir, "review de demo")
+	lcsCommit(t, dir, "evidencia de demo")
+	sella := []string{lcsFindingRel(id), lcsResRel(id), rv}
+
 	ctl := t.TempDir()
 	marca := filepath.Join(ctl, "corrio")
 	pids := filepath.Join(ctl, "pids")
 	script := filepath.Join(ctl, "fsmonitor.sh")
-	body := "#!/bin/sh\ntouch '" + marca + "'\nsleep 1000 &\necho $! >> '" + pids + "'\nwait\n"
+	body := "#!/bin/sh\necho $$ >> '" + pids + "'\n: > '" + marca + "'\nsleep 1000 &\necho $! >> '" + pids + "'\nwait\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		raw, _ := os.ReadFile(pids)
-		for _, l := range strings.Fields(string(raw)) {
-			if n, err := strconv.Atoi(l); err == nil {
-				_ = syscall.Kill(n, syscall.SIGKILL)
-			}
-		}
-	})
+	t.Cleanup(func() { lcsMatarPids(pids) })
 	qcGit(t, dir, "config", "core.fsmonitor", script)
-	r := lcsCorrerConTope(t, "0f4078", bin, dir, "archivar", "demo", "--si")
+
+	// fixture: con ese core.fsmonitor, un git status comun corre el hook y
+	// se cuelga
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	st := exec.CommandContext(ctx, "git", "status", "--porcelain")
+	st.Dir = dir
+	_ = st.Run()
+	cancel()
+	if !lcsExisteAbs(marca) {
+		t.Fatalf("hallazgo 0f4078: fixture: un git status comun corre el core.fsmonitor del repositorio")
+	}
+	if ctx.Err() != context.DeadlineExceeded {
+		t.Fatalf("hallazgo 0f4078: fixture: el core.fsmonitor del repositorio cuelga un git status comun")
+	}
+	lcsMatarPids(pids)
+	if err := os.Remove(marca); err != nil {
+		t.Fatal(err)
+	}
+
+	r := lcsCorrerConTope(t, "hallazgo 0f4078", bin, dir, "archivar", "demo", "--si")
 	if r.exit != 0 {
-		t.Fatalf("0f4078: archivar demo --si sale 0: %d\n%s", r.exit, r.todo())
+		t.Fatalf("hallazgo 0f4078: con un core.fsmonitor que no termina, archivar demo --si termina y sale 0: %d\n%s", r.exit, r.todo())
 	}
 	if lcsExisteAbs(marca) {
-		t.Fatalf("0f4078: el sellado no corre el core.fsmonitor del repositorio")
+		t.Fatalf("hallazgo 0f4078: los git del sellado no corren el core.fsmonitor del repositorio")
 	}
+
 	qcGit(t, dir, "config", "--unset", "core.fsmonitor")
-	lcsSellado(t, "0f4078", dir, lcsArchivo("demo"), []string{rv})
+	lcsSellado(t, "hallazgo 0f4078", dir, lcsArchivo("demo"), sella)
+	otra := lcsCorrerConTope(t, "hallazgo 0f4078", bin, dir, "archivar", "demo", "--si")
+	if otra.exit != 0 || !strings.Contains(otra.stdout, "nada que sellar") {
+		t.Fatalf("hallazgo 0f4078: terminado el sellado, el lock del proyecto queda libre: %d\n%s", otra.exit, otra.todo())
+	}
 }
