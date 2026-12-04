@@ -1,0 +1,11 @@
+{
+  "id": "20261204T024155_6c8cdf",
+  "created_at": "2026-12-04T02:41:55.832785Z",
+  "severity": "high",
+  "lens": "risk",
+  "file": "internal/agentcmd/scope.go",
+  "description": "INTRODUCIDO: internal/agentcmd/scope.go:439 fotografia el archivo de tarea como archivo fisico, pero no incorpora las rutas de sus registros a la evidencia previa protegida. Un writer puede crear .hoom/findings/\u003cid\u003e.json para un hallazgo high que solo existe archivado y cambiar task a otra tarea; universal y pisoEnDisco lo aceptan como hallazgo nuevo, y archivo.Resolver (internal/archivo/archivo.go:299-306) hace prevalecer la copia suelta. Reproduccion con un repositorio temporal, Take antes/despues, politica por defecto y Gate reales: findings_open antes=fail; scope OK=true, tampering=false, violations=[]; findings_open despues=pass al verificar el mismo spec. Solo queda el aviso copia distinta, que no bloquea. Asi un rol puede neutralizar evidencia append-only sin tocar .hoom/archivo. Las rutas archivadas deben conservar su proteccion frente a copias sueltas creadas durante un run.",
+  "author": "reviewer@codex",
+  "fingerprint": "7c05546906dfc18d",
+  "task": "lo-archivado-se-lee"
+}

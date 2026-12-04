@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T024428_1d8f53",
+  "as": "corregido",
+  "evidence": "Corregido en 3966552 (writer, ronda 1): la aprobacion solo archivada se identifica con git hash-object --path=\u003cruta suelta\u003e (blobComoEn), con los atributos de la suelta. Reproducido por el orquestador: TestHallazgo_1d8f53 (eol=lf, aprobacion CRLF) falla en 41ee825 (huella 0042edf0... -\u003e 7f20c122...) y pasa en 3966552.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T03:40:44.424061Z"
+}

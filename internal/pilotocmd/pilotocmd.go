@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hoomdev/hoomai/internal/agentcmd"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/boardcmd"
 	"github.com/hoomdev/hoomai/internal/cliargs"
 	"github.com/hoomdev/hoomai/internal/encierro"
@@ -619,6 +620,18 @@ func Armar(o Opciones) (boardcmd.Estado, error) {
 	lugares := []string{root}
 	if dir != root {
 		lugares = append([]string{dir}, root)
+	}
+	// the verdicts of the evidence tree that only exist archived, as hoom
+	// shows them (lo-archivado-se-lee)
+	arch := archivo.Leer(dir)
+	for _, n := range arch.Nombres("verdicts") {
+		rel := ".hoom/verdicts/" + n
+		if m := arch.Mostrar(dir, rel); m != rel {
+			if e.Archivados == nil {
+				e.Archivados = map[string]string{}
+			}
+			e.Archivados[rel] = m
+		}
 	}
 	veredictos := map[string]*verdict.Verdict{}
 	for _, l := range lugares {

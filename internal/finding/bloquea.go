@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/hoomdev/hoomai/internal/hoomfs"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/profiles"
@@ -318,9 +318,9 @@ func RevisionesCompletas(root string) []RevisionCompleta {
 		Cobertura string    `json:"cobertura"`
 	}
 	var regs []registro
-	_ = hoomfs.RecorrerDirectorio(root, []string{".hoom", "reviews"},
+	_, _ = archivo.Recorrer(root, "reviews",
 		func(n string) bool { return strings.HasSuffix(n, ".json") }, maxArchivo,
-		func(e hoomfs.Entrada) {
+		func(e archivo.Entrada) {
 			if e.Err != nil {
 				return
 			}

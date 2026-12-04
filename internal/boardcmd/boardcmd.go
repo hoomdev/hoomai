@@ -103,6 +103,10 @@ type Evidence struct {
 
 	Source string // SourceWorktree | SourceArbol
 	Dir    string // the evidence tree E, relative to root ("." = the current tree)
+	// Archivados maps the path in E of each record that only exists
+	// archived (".hoom/verdicts/<id>.json") to how hoom shows it,
+	// `<archivo>:<linea> (<ruta>)`, both relative to E (lo-archivado-se-lee)
+	Archivados map[string]string
 
 	SpecPath   string // ".hoom/specs/<slug>.md"
 	SpecExists bool   // the file exists in E
@@ -528,6 +532,10 @@ type CardEvidence struct {
 	FingerprintMatch bool     `json:"fingerprint_match"`
 	ReviewRequired   bool     `json:"review_required"`
 	ReviewID         string   `json:"review_id"`
+	// ReviewRuta is how the text shows the record of ReviewID when it only
+	// exists archived, `<archivo>:<linea> (<ruta>)`; "" = by its path
+	// (lo-archivado-se-lee). Not in the JSON: review_id already names it.
+	ReviewRuta       string   `json:"-"`
 	BlockingFindings []string `json:"blocking_findings"`
 	// Riesgo is the card's riesgo (riesgo-efectivo-y-tamano, «El riesgo de
 	// una tarjeta»): finding.RiesgoDeTarjeta of its newest verdict and its

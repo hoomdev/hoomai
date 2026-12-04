@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T024155_6c8cdf",
+  "as": "corregido",
+  "evidence": "Corregido en 3966552 (writer, ronda 1): Snapshot.Archivadas y crear el suelto de una ruta archivada es manipulacion (detalleArchivada). Reproducido por el orquestador: TestHallazgo_6c8cdf (sin exigir el texto nuevo) falla en 41ee825 con violaciones [] y pasa en 3966552, tambien con la ruta ignorada por git.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T03:40:44.409169Z"
+}

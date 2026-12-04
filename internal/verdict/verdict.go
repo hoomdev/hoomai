@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/gitx"
-	"github.com/hoomdev/hoomai/internal/hoomfs"
 	"github.com/hoomdev/hoomai/internal/riesgo"
 )
 
@@ -296,9 +296,11 @@ func LoadAllWithWarnings(projectDir string) ([]*Verdict, []string, error) {
 	// a symlink to another project is not read (finding 53c2af)
 	var out []*Verdict
 	var warnings []string
-	err := hoomfs.RecorrerDirectorio(projectDir, []string{".hoom", "verdicts"},
+	// the loose files and the records of the task files, as one directory
+	// (lo-archivado-se-lee)
+	lec, err := archivo.Recorrer(projectDir, "verdicts",
 		func(n string) bool { return strings.HasSuffix(n, ".json") }, maxVerdict,
-		func(e hoomfs.Entrada) {
+		func(e archivo.Entrada) {
 			if e.Err != nil {
 				warnings = append(warnings, fmt.Sprintf("veredicto ilegible %s: %v", e.Nombre, e.Err))
 				return
@@ -313,6 +315,7 @@ func LoadAllWithWarnings(projectDir string) ([]*Verdict, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	warnings = append(warnings, lec.Avisos...)
 	// stable: ties keep the name order they were read in (finding 3cb01b)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, warnings, nil

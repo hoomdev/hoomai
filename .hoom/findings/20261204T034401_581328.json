@@ -1,0 +1,11 @@
+{
+  "id": "20261204T034401_581328",
+  "created_at": "2026-12-04T03:44:01.15165Z",
+  "severity": "medium",
+  "lens": "resilience",
+  "file": "internal/gitx/gitx.go",
+  "description": "INTRODUCIDO en esta delta: internal/gitx/gitx.go:372 ejecuta git hash-object --path para cada aprobacion solo archivada; desde Snapshot/fingerprint el runner es run (:48-53), que usa exec.Command y cmd.Output sin plazo. Por ello un filtro clean que deja de responder bloquea indefinidamente lectores como hoom check, incluso con el arbol limpio. Reproduccion sobre el candidato compilado en /tmp: configurar .hoom/approvals/*.json filter=slow, commitear una aprobacion con clean=cat y luego configurar un filtro que espera una FIFO sin escritor. Con la aprobacion suelta y commiteada, check termina en 0.159 s sin invocar el filtro; tras archivarla y commitear el traslado, check invoca el filtro y queda esperando (se aborto externamente su grupo a los 3 s). Antes de esta delta los archivados se hasheaban en memoria. Acotar esta nueva ejecucion y terminar tambien sus procesos hijos evita que una dependencia degradada congele un comando de lectura.",
+  "author": "reviewer@codex",
+  "fingerprint": "e39e4979bcdab7be",
+  "task": "lo-archivado-se-lee"
+}

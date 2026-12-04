@@ -84,6 +84,7 @@ func TestCA172_PatronesDelArbolCiego(t *testing.T) {
 		"/go.mod", "/artisan", // marcadores anclados
 		".gitignore",
 		"!secreto/**", "!.hoom/verdicts/**", "!.hoom/findings/**", // negativos al final
+		"!.hoom/archivo/**", // CA-846: los archivos de tarea tambien citan codigo
 	}
 	if len(got) != len(want) {
 		t.Fatalf("CA-172: patrones\n got=%v\nwant=%v", got, want)

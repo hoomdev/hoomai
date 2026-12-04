@@ -1,6 +1,10 @@
 package boardcmd
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hoomdev/hoomai/internal/approval"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/gitx"
@@ -358,6 +363,7 @@ type tree struct {
 	findingWarnings []string
 	unreadable      []string
 	subidas         map[string]finding.Subida // the valid raises of the tree
+	archivados      map[string]string         // Evidence.Archivados of the tree
 	reviews         []reviewcmd.Record
 	head            string   // HEAD's sha, resolved once; "" = git could not
 	base            string   // the base's sha, resolved once; "" = git could not
@@ -788,6 +794,7 @@ func (g *gatherer) gatherIn(it item.Item) (Evidence, string, *tree) {
 		}
 	}
 	ev.Uncommitted = g.uncommitted(ev, t, dir, cardVerdicts, cardFindings)
+	ev.Archivados = t.soloArchivados()
 	ev.Envelopes, ev.Runs = g.telemetry(s, dir)
 	ev.VeredictoDelSobre = g.veredictoDelSobre(ev.Envelopes, t)
 	ev.Providers = g.installed()
@@ -805,15 +812,15 @@ func (g *gatherer) uncommitted(ev Evidence, t *tree, dir string, verdicts []*ver
 	s := ev.Item.Slug
 	rootItem := item.RelPath(s)
 	if ev.Worktree {
-		for _, p := range t.uncommitted() {
-			out = append(out, ev.Dir+"/"+p)
+		for _, p := range t.sinCommitear() {
+			out = append(out, conDir(ev.Dir, p))
 		}
 		for _, p := range g.tree(g.root).uncommitted() {
 			if p == rootItem {
 				out = append(out, p)
 			}
 		}
-		sort.Strings(out)
+		ordenarPorRuta(out)
 		return out
 	}
 	own := map[string]bool{rootItem: true, ev.SpecPath: true}
@@ -827,13 +834,116 @@ func (g *gatherer) uncommitted(ev Evidence, t *tree, dir string, verdicts []*ver
 	for _, r := range ev.Reviews {
 		own[".hoom/"+reviewcmd.RecordsDir+"/"+r.ID+".json"] = true
 	}
-	for _, p := range t.uncommitted() {
-		if own[p] || strings.HasPrefix(p, ".hoom/approvals/"+s+"_") {
+	for _, p := range t.sinCommitear() {
+		if r := archivo.RutaMostrada(p); own[r] || strings.HasPrefix(r, ".hoom/approvals/"+s+"_") {
 			out = append(out, p)
 		}
 	}
-	sort.Strings(out)
+	ordenarPorRuta(out)
 	return out
+}
+
+// sinCommitear is uncommitted with the task files read as their records
+// (lo-archivado-se-lee): a task file not in Git yet stands for each record
+// it holds that only exists archived, shown `<archivo>:<linea> (<ruta>)`,
+// and a loose record deleted because a task file holds it was moved, not
+// lost: it is not listed.
+func (t *tree) sinCommitear() []string {
+	var arch *archivo.Archivados
+	out := []string{}
+	for _, p := range t.uncommitted() {
+		if arch == nil && (archivo.EsDeArchivo(p) || esRegistro(p)) {
+			arch = archivo.Leer(t.dir)
+		}
+		switch {
+		case archivo.EsDeArchivo(p):
+			for _, u := range arch.DeArchivo(p) {
+				if m := arch.Mostrar(t.dir, u.Ruta); m != u.Ruta && strings.HasPrefix(m, u.Ref+" ") && !t.enHead(p, u.Ruta) {
+					out = append(out, m)
+				}
+			}
+		case esRegistro(p) && arch.Mostrar(t.dir, p) != p:
+			// moved to a task file
+		default:
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// enHead says whether the record ruta, archived in the task file arch, is
+// already in HEAD with the same bytes, loose or in that task file: moving a
+// committed record to a task file leaves nothing of it to commit.
+func (t *tree) enHead(arch, ruta string) bool {
+	e, ok := archivo.Buscar(t.dir, ruta, 256<<20)
+	if !ok || e.Err != nil {
+		return false
+	}
+	if raw, ok, err := gitx.ShowFile(t.dir, "HEAD", ruta); err == nil && ok && bytes.Equal(raw, e.Contenido) {
+		return true
+	}
+	raw, ok, err := gitx.ShowFile(t.dir, "HEAD", arch)
+	if err != nil || !ok {
+		return false
+	}
+	sum := sha256.Sum256(e.Contenido)
+	quiero := hex.EncodeToString(sum[:])
+	for _, l := range bytes.Split(raw, []byte("\n")) {
+		var r struct {
+			Ruta   string `json:"ruta"`
+			SHA256 string `json:"sha256"`
+			Texto  string `json:"texto"`
+		}
+		if json.Unmarshal(l, &r) == nil && r.Ruta == ruta && r.SHA256 == quiero && r.Texto == string(e.Contenido) {
+			return true
+		}
+	}
+	return false
+}
+
+// soloArchivados is Evidence.Archivados of the tree, read once.
+func (t *tree) soloArchivados() map[string]string {
+	t.once("archivados", func() {
+		t.archivados = map[string]string{}
+		a := archivo.Leer(t.dir)
+		for _, c := range archivo.Carpetas {
+			for _, n := range a.Nombres(c) {
+				rel := ".hoom/" + c + "/" + n
+				if m := a.Mostrar(t.dir, rel); m != rel {
+					t.archivados[rel] = m
+				}
+			}
+		}
+	})
+	return t.archivados
+}
+
+// esRegistro says whether p is a record a task file can hold.
+func esRegistro(p string) bool {
+	_, _, ok := archivo.RutaValida(p)
+	return ok
+}
+
+// conDir is the path p of the evidence tree dir as the root sees it, a
+// record shown `<archivo>:<linea> (<ruta>)` with dir on both paths.
+func conDir(dir, p string) string {
+	if r := archivo.RutaMostrada(p); r != p {
+		return dir + "/" + strings.TrimSuffix(p, " ("+r+")") + " (" + dir + "/" + r + ")"
+	}
+	return dir + "/" + p
+}
+
+// ordenarPorRuta sorts paths by the ruta each one shows
+// (archivo.RutaMostrada): an archived record sorts where its loose file
+// would.
+func ordenarPorRuta(ps []string) {
+	sort.SliceStable(ps, func(i, j int) bool {
+		a, b := archivo.RutaMostrada(ps[i]), archivo.RutaMostrada(ps[j])
+		if a != b {
+			return a < b
+		}
+		return ps[i] < ps[j]
+	})
 }
 
 // telemetry reads the card's envelopes and runs (local, never in Git) from

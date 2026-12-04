@@ -58,7 +58,7 @@ Medido en main `1d061fb` el 2026-12-03: de 4.359 archivos en git, 2.969 son de `
 
 ### Fuera del cambio y del ciego
 
-- `.hoom/archivo/` entra en las exclusiones que hoy tienen las cuatro carpetas: no cambia la huella del cambio, no entra en el diff de la review ni en las líneas de producto o pruebas, y suma al tamaño `hoom` del veredicto.
+- `.hoom/archivo/` entra en las exclusiones que hoy tienen las cuatro carpetas: no cambia la huella del cambio, no entra en el diff de la review ni en las líneas de producto o pruebas, y suma al tamaño `hoom` del veredicto. Salvo una aprobación solo archivada: cuenta en la huella como su archivo suelto, así que archivarla deja la huella igual.
 - El árbol ciego del test-writer no lleva `.hoom/archivo/`, como hoy no lleva `.hoom/verdicts/` ni `.hoom/findings/`: un archivo de tarea cita código.
 - Ningún rol escribe en `.hoom/archivo/`. Un run de cualquier rol que crea, cambia o borra algo ahí termina NO ENTREGABLE por manipulación, con `un <rol> no toca .hoom/archivo`.
 
@@ -80,7 +80,7 @@ Medido en main `1d061fb` el 2026-12-03: de 4.359 archivos en git, 2.969 son de `
 - CA-842: la misma ruta suelta y archivada con los mismos bytes cuenta una vez y sin aviso; con bytes distintos cuenta la suelta y avisa `copia distinta de <ruta> en <archivo>:<línea>`; dos líneas archivadas distintas sin suelto son un registro dañado.
 - CA-843: solo se leen los `.hoom/archivo/<AAAA>/<nombre>.jsonl` regulares. Un registro en `.hoom/archivo/x.jsonl`, `.hoom/archivo/26/x.jsonl`, `.hoom/archivo/2026/x.json` o `.hoom/archivo/2026/sub/x.jsonl` no cuenta. Un archivo de tarea que es un enlace simbólico a otro proyecto, o una FIFO, no se lee y hace fallar cerrado `findings_open`.
 - CA-844: `hoom check` da la referencia de `verdict.LatestComplete` sobre la unión en tres casos: el completo más nuevo está archivado; está suelto y hay parciales archivados más nuevos; dos del mismo segundo, uno suelto y otro archivado.
-- CA-845: agregar, cambiar o borrar un archivo de tarea no cambia la huella del cambio ni el diff que recibe `hoom review`, no suma líneas de producto ni de pruebas, y suma al tamaño `hoom` del veredicto.
+- CA-845: agregar, cambiar o borrar un archivo de tarea no cambia la huella del cambio, salvo por una aprobación solo archivada, que cuenta como suelta, ni el diff que recibe `hoom review`, no suma líneas de producto ni de pruebas, y suma al tamaño `hoom` del veredicto.
 - CA-846: el árbol ciego del test-writer no tiene `.hoom/archivo/` aunque el proyecto sí lo tenga.
 - CA-847: un run de writer, test-writer, reviewer o refutador que crea, cambia o borra un archivo bajo `.hoom/archivo/` termina NO ENTREGABLE con `un <rol> no toca .hoom/archivo`.
 - CA-848: la ruta de un registro que solo existe archivado se muestra como `<archivo>:<línea> (<ruta>)` en `hoom item show <slug>` (texto y `--json`), en el pedido de intento 2 del piloto y en la línea de review del tablero.
@@ -97,6 +97,8 @@ De la persona (2026-12-03, Hoom: «Sí, tómalas»; se toman las propuestas):
 - P3. **Suelto y archivado con bytes distintos: cuenta el suelto y avisa.** Lo vivo manda y la 1b nunca deja los dos. Se descartó tratarlo como dañado.
 - P4. **La ruta de un registro archivado se muestra como `<archivo>:<línea> (<ruta>)`.** Se descartó un verbo nuevo, `hoom ver <id>`.
 - P5. **Una línea no atribuible hace fallar cerrado `findings_open`**, porque podría ser un hallazgo.
+
+Enmienda 1 (2026-12-03, Hoom: «Enmienda y firmo»): la huella cuenta `.hoom/approvals/`; una aprobación solo archivada cuenta como suelta. Sacarla rompería CA-838: sellar cambiaría la huella y `hoom check` no reconocería el veredicto.
 
 ## Riesgos y deuda aceptada
 

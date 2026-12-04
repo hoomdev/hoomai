@@ -494,6 +494,53 @@ hoom gc [--borrar] [--dias <n>] [dir]
 
 En un worktree de tarea actua sobre el `.hoom/` de ese arbol.
 
+## Lo archivado se lee (.hoom/archivo/)
+
+Un archivo de tarea junta en un solo archivo los registros cerrados de una
+tarea: hallazgos (con sus resoluciones y subidas), veredictos, reviews y
+aprobaciones. hoom todavia no escribe archivos de tarea, pero ya los lee: un
+registro archivado cuenta igual que su archivo suelto.
+
+- Vive en `.hoom/archivo/<AAAA>/<nombre>.jsonl`: `<AAAA>` son cuatro digitos
+  y `<nombre>` empieza con una minuscula o un digito y sigue con minusculas,
+  digitos, `.`, `_` o `-`. Solo se leen archivos regulares con esa forma,
+  sin seguir enlaces simbolicos; cualquier otra cosa bajo `.hoom/archivo/`
+  no se lee.
+- Una linea por registro, terminada en `\n`, con exactamente estas tres
+  claves:
+
+  ```
+  {"ruta":".hoom/findings/<id>.json","sha256":"<64 hex>","texto":"<contenido>"}
+  ```
+
+  `ruta` es donde estaria el registro suelto: un `.json` directamente dentro
+  de `.hoom/findings/`, `.hoom/verdicts/`, `.hoom/reviews/` o
+  `.hoom/approvals/`. `texto` son los bytes de ese archivo tal cual y
+  `sha256` su sha256 en hexadecimal minuscula. Una linea vacia al final no
+  cuenta y las lineas no tienen orden.
+- Cada lector de esas cuatro carpetas (`hoom finding list`, `status`,
+  `check`, `report`, `costo`, `board`, `item show`, `spec status`, `verify`,
+  `review`, `task done`, el piloto, el Studio y el tablero) ve la union de
+  lo suelto y lo archivado. Lo nuevo se sigue escribiendo suelto y nada
+  escribe un suelto en una ruta archivada.
+- Donde hoom muestra la ruta de un registro que solo existe archivado,
+  muestra `<archivo>:<linea> (<ruta>)`, por ejemplo
+  `.hoom/archivo/2026/x.jsonl:12 (.hoom/verdicts/<id>.json)`.
+- La misma ruta suelta y archivada: con los mismos bytes cuenta una vez; con
+  bytes distintos cuenta la suelta y se avisa `copia distinta de <ruta> en
+  <archivo>:<linea>`. Dos lineas archivadas de la misma ruta con distinto
+  `texto`, sin suelto, son un registro danado.
+- Un registro danado (un `sha256` que no es el de su `texto`, o un `texto`
+  sobre el tope de su tipo) se lee como un archivo ilegible en su ruta y
+  nombra `<archivo>:<linea>`. Una linea que no se puede atribuir a una ruta
+  valida, o un archivo de tarea que es un enlace o una FIFO, hace fallar
+  cerrado `findings_open` con `archivo ilegible <archivo>:<linea>`.
+- `.hoom/archivo/` tiene las exclusiones de las cuatro carpetas: no cambia
+  la huella del cambio ni entra en el diff de la review ni en las lineas de
+  producto o pruebas, y suma al tamano `hoom` del veredicto. El arbol ciego
+  del test-writer no lo lleva, y un run de cualquier rol que crea, cambia o
+  borra algo ahi termina NO ENTREGABLE con `un <rol> no toca .hoom/archivo`.
+
 ## El cockpit (hoom cockpit)
 
 `hoom cockpit` arma el puesto de trabajo en un comando: tu CLI de IA en un

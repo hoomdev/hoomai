@@ -544,6 +544,9 @@
 //	   "  <sign> <text>"                     (one per criterion; "  <sign> <id> <text>" in expert mode)
 //	E  " Hallazgos[ · <k> abiertos]"
 //	   "  <severity> <donde> <description>"  (one per finding of its task, the open ones first)
+//	   "  review: <ruta>"                    (one per path of the detail's paths.reviews, in gray;
+//	                                         a record that only exists archived is
+//	                                         "<archivo>:<linea> (<ruta>)", lo-archivado-se-lee)
 //	F  " Historia"
 //	   "  <YYYY-MM-DD HH:MM> <who> <plain>"  (one per timeline entry; summary in expert mode)
 //	G  " Narración"

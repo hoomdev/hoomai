@@ -1,0 +1,191 @@
+{
+  "schema": "hoom.verdict/v1",
+  "id": "2026-12-04T02-51-05Z_3dfb181b",
+  "created_at": "2026-12-04T02:51:05.72082Z",
+  "project": "hoomai",
+  "profile": "go",
+  "policy": "strict",
+  "git": {
+    "is_repo": true,
+    "commit": "c48ca2eb73ec",
+    "branch": "hoom/lo-archivado-se-lee",
+    "dirty": true,
+    "base": "main",
+    "changed_files": [
+      ".hoom/approvals/lo-archivado-se-lee_93639658.json",
+      ".hoom/approvals/lo-archivado-se-lee_ca87bc69.json",
+      ".hoom/specs/lo-archivado-se-lee.md",
+      "README.md",
+      "cmd/hoom/lo_archivado_se_lee_equivalencia_test.go",
+      "cmd/hoom/lo_archivado_se_lee_exclusiones_test.go",
+      "cmd/hoom/lo_archivado_se_lee_lectura_test.go",
+      "cmd/hoom/lo_archivado_se_lee_lectura_unix_test.go",
+      "internal/agentcmd/encierro.go",
+      "internal/agentcmd/lo_archivado_se_lee_test.go",
+      "internal/agentcmd/scope.go",
+      "internal/approval/approval.go",
+      "internal/archivo/archivo.go",
+      "internal/boardcmd/acciones.go",
+      "internal/boardcmd/boardcmd.go",
+      "internal/boardcmd/derive.go",
+      "internal/boardcmd/detail.go",
+      "internal/boardcmd/doctor.go",
+      "internal/boardcmd/gather.go",
+      "internal/boardcmd/lo_archivado_se_lee_pedido_test.go",
+      "internal/boardcmd/lo_archivado_se_lee_tarjeta_test.go",
+      "internal/boardcmd/piloto.go",
+      "internal/boardcmd/render.go",
+      "internal/boardcmd/timeline.go",
+      "internal/costcmd/build.go",
+      "internal/finding/bloquea.go",
+      "internal/finding/finding.go",
+      "internal/finding/gate.go",
+      "internal/finding/subida.go",
+      "internal/gitx/diff.go",
+      "internal/gitx/gitx.go",
+      "internal/gitx/lo_archivado_se_lee_test.go",
+      "internal/isolate/isolate.go",
+      "internal/isolate/isolate_test.go",
+      "internal/isolate/lo_archivado_se_lee_test.go",
+      "internal/itemcmd/lo_archivado_se_lee_show_test.go",
+      "internal/pilotocmd/lo_archivado_se_lee_piloto_test.go",
+      "internal/pilotocmd/pilotocmd.go",
+      "internal/reviewcmd/lo_archivado_se_lee_delta_test.go",
+      "internal/reviewcmd/lo_archivado_se_lee_test.go",
+      "internal/reviewcmd/record.go",
+      "internal/tablero/doc.go",
+      "internal/tablero/documentos.go",
+      "internal/tablero/lo_archivado_se_lee_tablero_test.go",
+      "internal/taskcmd/lo_archivado_se_lee_done_test.go",
+      "internal/verdict/ultimo.go",
+      "internal/verdict/verdict.go"
+    ],
+    "change_fingerprint": "7c05546906dfc18d",
+    "insertions": 7446,
+    "deletions": 70
+  },
+  "gates": [
+    {
+      "name": "spec_lint",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "1988 palabras de 2000 · 14 criterios de 15 · riesgo alto · 14 ids CA-n, 1 con [verifica:] · aprobado: el tope no se mide"
+    },
+    {
+      "name": "spec_trace",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 128,
+      "notes": "14/14 criterios: 13 trazados por test (791 archivos), 1 verificados por comando · citas por criterio: CA-838 17, CA-839 19, CA-840 41, CA-841 23, CA-842 26, CA-843 34, CA-844 18, CA-845 94, CA-846 26, CA-847 28, CA-848 48, CA-849 13, CA-850 39"
+    },
+    {
+      "name": "spec_approved",
+      "required": true,
+      "status": "pass",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "aprobado por Henry Orellana \u003chenry.orellana@oceansbits.com\u003e (2026-12-03, sha ca87bc69)"
+    },
+    {
+      "name": "findings_open",
+      "required": true,
+      "status": "fail",
+      "scope": "spec",
+      "exit_code": 0,
+      "duration_ms": 709,
+      "output_tail": "20261204T024155_6c8cdf high [risk] internal/agentcmd/scope.go: INTRODUCIDO: internal/agentcmd/scope.go:439 fotografia el archivo de tarea como archivo fisico, pero no incorpora las rutas de sus registros a la evidencia prev...\n20261204T024427_00ea4e high [reliability] internal/boardcmd/gather.go: INTRODUCIDO. internal/boardcmd/gather.go:861-862 agrega a Card.Unsynced la referencia de presentacion \u003carchivo\u003e:\u003clinea\u003e (\u003cruta\u003e) en lugar de una ruta operable. ...\n20261204T024428_1d8f53 high [reliability] internal/gitx/gitx.go: INTRODUCIDO. internal/gitx/gitx.go:327-329 calcula el blob de una aprobacion archivada directamente sobre sus bytes con blobGit, mientras la aprobacion suelta s...\n20261204T024428_2e32e2 high [reliability] internal/boardcmd/timeline.go: INTRODUCIDO. internal/boardcmd/timeline.go:488-490 identifica cualquier borrado historico como traslado por la sola presencia actual de esa ruta en el archivo, ...\n20261204T024428_27dd01 medium [reliability] internal/approval/approval.go (bloquea: medium de la review completa 20261204T024505_0462a6: riesgo alto): INTRODUCIDO. internal/approval/approval.go:173-175 agrega todas las aprobaciones archivadas despues de las sueltas, perdiendo el orden por nombre de la union. s...\n20261204T024453_4cdaa1 medium [resilience] internal/approval/approval.go (bloquea: medium de la review completa 20261204T024505_0462a6: riesgo alto): INTRODUCIDO. internal/approval/approval.go:100-104 comprueba si la ruta primaria existe archivada, pero no vuelve a comprobar la ruta alternativa con sufijo de ...\nAccion: corrige y cierra cada uno con evidencia, o refutalo con la evidencia que lo tumba:\n  hoom finding resolve 20261204T024155_6c8cdf --as corregido|refutado --evidence \"...\"\n  hoom finding resolve 20261204T024427_00ea4e --as corregido|refutado --evidence \"...\"\n  hoom finding resolve 20261204T024428_1d8f53 --as corregido|refutado --evidence \"...\"\n  hoom finding resolve 20261204T024428_2e32e2 --as corregido|refutado --evidence \"...\"\n  hoom finding resolve 20261204T024428_27dd01 --as corregido|refutado --evidence \"...\"\n  hoom finding resolve 20261204T024453_4cdaa1 --as corregido|refutado --evidence \"...\"\ndespues vuelve a correr 'hoom verify'",
+      "notes": "6 abiertos que bloquean (block_on: high): 20261204T024155_6c8cdf [risk], 20261204T024427_00ea4e [reliability], 20261204T024428_1d8f53 [reliability], 20261204T024428_2e32e2 [reliability], 20261204T024428_27dd01 [reliability], 20261204T024453_4cdaa1 [resilience] · alcance: tarea lo-archivado-se-lee + sin tarea (121 de otras tareas no cuentan) · no bloquean: 2 medium, 5 low"
+    },
+    {
+      "name": "build",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go build ./...",
+      "exit_code": 0,
+      "duration_ms": 1110
+    },
+    {
+      "name": "lint",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "golangci-lint run ./...",
+      "exit_code": 0,
+      "duration_ms": 817,
+      "output_tail": "0 issues."
+    },
+    {
+      "name": "static",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go vet ./...",
+      "exit_code": 0,
+      "duration_ms": 425
+    },
+    {
+      "name": "security",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "sh .hoom/semgrep/gate.sh",
+      "exit_code": 0,
+      "duration_ms": 20263
+    },
+    {
+      "name": "arch",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "Opcional: arch-go con arch-go.yml (reglas de dependencias entre paquetes)."
+    },
+    {
+      "name": "test",
+      "required": true,
+      "status": "pass",
+      "scope": "diff",
+      "command": "go test -timeout 20m ./cmd/hoom ./internal/agentcmd ./internal/approval ./internal/archivo ./internal/boardcmd ./internal/costcmd ./internal/finding ./internal/gitx ./internal/isolate ./internal/itemcmd ./internal/pilotocmd ./internal/reviewcmd ./internal/tablero ./internal/taskcmd ./internal/verdict",
+      "exit_code": 0,
+      "duration_ms": 42272,
+      "output_tail": "ok  \tgithub.com/hoomdev/hoomai/cmd/hoom\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/agentcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/approval\t(cached)\n?   \tgithub.com/hoomdev/hoomai/internal/archivo\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/boardcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/costcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/finding\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/gitx\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/isolate\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/itemcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/pilotocmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/reviewcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/tablero\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/taskcmd\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/verdict\t(cached)"
+    },
+    {
+      "name": "mutation",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "partial": "Gremlins es menos maduro que Infection/Pitest y no soporta scoping por diff nativo.",
+      "notes": "Cobertura parcial DECLARADA. Correr acotado por paquete cuando sea posible."
+    }
+  ],
+  "summary": {
+    "pass": 8,
+    "fail": 1,
+    "error": 0,
+    "absent": 2,
+    "skipped": 0
+  },
+  "verdict": "red",
+  "spec": "/Users/hoommac/Documents/proyects/hoomai/.hoom/worktrees/lo-archivado-se-lee/.hoom/specs/lo-archivado-se-lee.md",
+  "riesgo": {
+    "declarado": "alto",
+    "efectivo": "alto",
+    "motivo": "declarado alto"
+  },
+  "tamano": {
+    "producto": 1055,
+    "pruebas": 5143,
+    "hoom": 1327
+  }
+}

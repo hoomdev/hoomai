@@ -119,6 +119,9 @@ func RenderCard(w io.Writer, c Card) {
 		if e.ReviewID != "" {
 			rev = ".hoom/reviews/" + e.ReviewID + ".json"
 		}
+		if e.ReviewRuta != "" {
+			rev = e.ReviewRuta
+		}
 		fmt.Fprintf(w, "    review de %s: %s\n", textoLentes(e.Riesgo), rev)
 	}
 	if len(e.BlockingFindings) > 0 {

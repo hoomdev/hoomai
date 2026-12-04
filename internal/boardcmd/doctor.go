@@ -85,6 +85,15 @@ func DoctorOf(ev Evidence, c Card) []Problem {
 		cd = "cd " + ev.Dir + " && "
 	}
 	at := func(parts ...string) string { return path.Join(append([]string{ev.Dir}, parts...)...) }
+	// reg is at for a record: one that only exists archived is shown
+	// `<archivo>:<linea> (<ruta>)` (lo-archivado-se-lee)
+	reg := func(parts ...string) string {
+		rel := path.Join(parts...)
+		if m, ok := ev.Archivados[rel]; ok {
+			return at(strings.TrimSuffix(m, " ("+rel+")")) + " (" + at(rel) + ")"
+		}
+		return at(rel)
+	}
 	// problema fills in what every problem of the card shares; each rule
 	// below says only its own fields, by name (findings 1bbb70, c26bb0)
 	problema := func(id string, p Problem) Problem {
@@ -128,7 +137,7 @@ func DoctorOf(ev Evidence, c Card) []Problem {
 			What:   fmt.Sprintf("el veredicto verde %s certifica la huella %s y el arbol tiene %s", v.ID, v.Git.ChangeFingerprint, ev.TreeFingerprint),
 			Plain:  "el codigo cambio despues del ultimo verde",
 			Action: cd + "hoom verify --spec " + spec,
-			Ref:    at(".hoom", "verdicts", v.ID+".json")}))
+			Ref:    reg(".hoom", "verdicts", v.ID+".json")}))
 	}
 	if !hecho && c.Column == ColTuAceptacion {
 		for _, f := range ev.Findings {
@@ -139,7 +148,7 @@ func DoctorOf(ev Evidence, c Card) []Problem {
 				What:   fmt.Sprintf("bug de hoom: la tarjeta esta en Tu aceptacion con el hallazgo high abierto %s, y la derivacion nunca deberia permitirlo", f.ID),
 				Plain:  "hay un error de hoom en esta tarjeta: no la integres",
 				Action: "reporta este bug de hoom con la salida de 'hoom board doctor --json' y no integres la tarjeta hasta entonces",
-				Ref:    at(".hoom", "findings", f.ID+".json")}))
+				Ref:    reg(".hoom", "findings", f.ID+".json")}))
 		}
 	}
 	if in := c.Interrupted; in != nil {

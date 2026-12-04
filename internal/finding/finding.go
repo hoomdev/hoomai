@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/gitx"
-	"github.com/hoomdev/hoomai/internal/hoomfs"
 )
 
 // Severities and terminal states.
@@ -240,15 +240,30 @@ func ResolveEnCorrida(root, id, as, evidence, author string, c Corrida) (Resolut
 		author, role, run = sello, c.Role, strings.TrimSpace(c.Run)
 	}
 	if _, err := os.Stat(findingPath(root, id)); err != nil {
-		return Resolution{}, fmt.Errorf("hallazgo no encontrado: %s", id)
+		// archived, it exists all the same (lo-archivado-se-lee)
+		if _, ok := archivo.Buscar(root, ".hoom/findings/"+id+".json", maxArchivo); !ok {
+			return Resolution{}, fmt.Errorf("hallazgo no encontrado: %s", id)
+		}
 	}
-	if raw, err := os.ReadFile(resPath(root, id)); err == nil {
+	raw, err := os.ReadFile(resPath(root, id))
+	donde := resPath(root, id)
+	if err != nil {
+		// an archived resolution closes it as a loose one does, and nothing
+		// writes a loose file on an archived ruta
+		if e, ok := archivo.Buscar(root, ".hoom/findings/"+id+".res.json", maxArchivo); ok {
+			raw, err, donde = e.Contenido, e.Err, e.Origen+" ("+donde+")"
+			if err != nil {
+				raw, err = nil, nil // unreadable: parseResolution says ilegible
+			}
+		}
+	}
+	if err == nil {
 		prev, motivo := parseResolution(raw)
 		if motivo != "" {
 			// The binary never rewrites append-only evidence: repairing or
 			// deleting a broken record is a human act, visible in Git.
 			return Resolution{}, fmt.Errorf("la resolucion existente de %s es invalida (%s): el hallazgo sigue ABIERTO.\nAccion: repara o borra a mano %s (el cambio queda en el diff de Git) y vuelve a resolver",
-				id, motivo, resPath(root, id))
+				id, motivo, donde)
 		}
 		return Resolution{}, fmt.Errorf("el hallazgo %s ya esta resuelto como %q; reabrir = un hallazgo NUEVO que cite a este", id, prev.As)
 	}
@@ -264,7 +279,7 @@ func ResolveEnCorrida(root, id, as, evidence, author string, c Corrida) (Resolut
 		Role:       role,
 		Run:        run,
 	}
-	raw, err := json.MarshalIndent(r, "", "  ")
+	raw, err = json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return Resolution{}, err
 	}
@@ -320,6 +335,7 @@ func parseResolution(raw []byte) (Resolution, string) {
 type scanned struct {
 	items    []Item
 	broken   []string          // "<archivo>: <motivo>" de hallazgos ilegibles
+	archivo  []string          // "archivo ilegible <archivo>[:<linea>]": no se sabe si son hallazgos
 	warnings []string          // resoluciones y subidas ilegibles o invalidas
 	subidas  map[string]Subida // las subidas validas, por id de hallazgo
 }
@@ -337,9 +353,11 @@ func scan(root string) (scanned, error) {
 		s      Subida
 	}
 	var subidas []leida
-	err := hoomfs.RecorrerDirectorio(root, []string{".hoom", "findings"},
+	// the loose files and the records of the task files, as one directory
+	// (lo-archivado-se-lee)
+	lec, err := archivo.Recorrer(root, "findings",
 		func(n string) bool { return strings.HasSuffix(n, ".json") }, maxArchivo,
-		func(e hoomfs.Entrada) {
+		func(e archivo.Entrada) {
 			if id, ok := strings.CutSuffix(e.Nombre, ".raise.json"); ok {
 				// a raise, never a finding: one that raises nothing warns
 				// and never breaks the reading
@@ -387,6 +405,10 @@ func scan(root string) (scanned, error) {
 			}
 			findings = append(findings, f)
 		})
+	// a line of a task file that is no record could be a finding: the gate
+	// fails closed on it, as on an unreadable finding
+	out.archivo = lec.Ilegibles
+	out.warnings = append(out.warnings, lec.Avisos...)
 	if err != nil {
 		return out, err
 	}
@@ -452,6 +474,8 @@ func ListConSubidas(root, base string, openOnly bool) (items []Item, ilegibles, 
 	for _, b := range sc.broken {
 		warnings = append(warnings, "hallazgo ilegible "+b)
 	}
+	ilegibles = append(ilegibles, sc.archivo...)
+	warnings = append(warnings, sc.archivo...)
 	warnings = append(warnings, sc.warnings...)
 	if len(sc.items) == 0 {
 		return []Item{}, ilegibles, warnings, subidas, nil

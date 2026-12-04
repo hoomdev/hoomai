@@ -5,9 +5,11 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hoomdev/hoomai/internal/approval"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/gitx"
 	"github.com/hoomdev/hoomai/internal/item"
@@ -117,7 +119,17 @@ func DetailFor(root, base, blockOn, slug string, now time.Time, withDiff bool) (
 		Reviews:     append([]reviewcmd.Record{}, ev.Reviews...),
 		Work:        workOf(ev),
 	}
-	join := func(parts ...string) string { return path.Join(append([]string{ev.Dir}, parts...)...) }
+	// a record that only exists archived shows as `<archivo>:<linea> (<ruta>)`
+	// (lo-archivado-se-lee); everything else as before
+	arch := archivo.Leer(dir)
+	join := func(parts ...string) string {
+		rel := path.Join(parts...)
+		m := arch.Mostrar(dir, rel)
+		if r := archivo.RutaMostrada(m); r != m {
+			return path.Join(ev.Dir, strings.TrimSuffix(m, " ("+r+")")) + " (" + path.Join(ev.Dir, r) + ")"
+		}
+		return path.Join(ev.Dir, rel)
+	}
 	d.Paths = Paths{Item: item.RelPath(slug), Dir: ev.Dir, Reviews: []string{}, Findings: []string{}}
 
 	specAbs := filepath.Join(dir, filepath.FromSlash(ev.SpecPath))

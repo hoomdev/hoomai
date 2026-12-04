@@ -27,11 +27,13 @@ import (
 	"strings"
 )
 
-// evidenceThatQuotesCode: the two directories under .hoom/ whose artifacts
+// evidenceThatQuotesCode: the directories under .hoom/ whose artifacts
 // carry implementation verbatim — a red verdict quotes it in the gate output,
-// a finding quotes it in its description. Writing them from inside a blind
-// tree is legitimate work; reading them would make the whole thing a joke.
-var evidenceThatQuotesCode = []string{".hoom/verdicts/**", ".hoom/findings/**"}
+// a finding quotes it in its description, and a task file (.hoom/archivo/,
+// lo-archivado-se-lee) carries both, archived. Writing verdicts and findings
+// from inside a blind tree is legitimate work; reading them would make the
+// whole thing a joke.
+var evidenceThatQuotesCode = []string{".hoom/verdicts/**", ".hoom/findings/**", ".hoom/archivo/**"}
 
 // Tree is a blind worktree: a sparse checkout of ONE commit holding exactly
 // what a role may read.

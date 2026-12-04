@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T024427_00ea4e",
+  "as": "corregido",
+  "evidence": "Corregido en 3966552 (writer, ronda 1): item save commitea archivo.Fisicas(local), el archivo de tarea y no la referencia mostrada. Reproducido por el orquestador: TestHallazgo_00ea4e falla en 41ee825 con pathspec '.hoom/archivo/2026/x.jsonl:1 (...)' did not match y pasa en 3966552.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T03:40:44.416708Z"
+}

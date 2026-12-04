@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/hoomdev/hoomai/internal/agentcmd"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/boardcmd"
 	"github.com/hoomdev/hoomai/internal/cliargs"
 	"github.com/hoomdev/hoomai/internal/encierro"
@@ -930,7 +931,9 @@ func Save(root, base, blockOn, slug string, expect []string) (SaveResult, error)
 				local[i] = strings.TrimPrefix(p, tr.rel+"/")
 			}
 		}
-		sha, err := commitPaths(dir, res.Message, local, gitDelGuardado{}, nil)
+		// a record shown `<archivo>:<linea> (<ruta>)` is saved by
+		// committing its task file
+		sha, err := commitPaths(dir, res.Message, archivo.Fisicas(local), gitDelGuardado{}, nil)
 		if err != nil {
 			if len(res.Commits) > 0 {
 				// the workspace is already saved: say so, with its commit

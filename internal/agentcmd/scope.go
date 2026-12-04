@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/hoomdev/hoomai/internal/agents"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
@@ -280,8 +281,17 @@ const (
 	detalleFuga       = "el rol escribio fuera de la cuarentena: el arbol real cambio durante el run ciego"
 )
 
+// detalleArchivada is the tampering of a loose file a run created at the
+// ruta of an archived record (Snapshot.Archivadas).
+const detalleArchivada = "la evidencia es append-only: este registro ya existia archivado en .hoom/archivo antes del run"
+
 // Evidence directories the universal rules protect.
 var evidenceDirs = []string{"verdicts", "findings", "approvals"}
+
+// archivoDir holds the task files (lo-archivado-se-lee): photographed with
+// the evidence, and no role writes there (sinArchivo). With a .hoom hoom
+// cannot read, the three evidence directories already fail closed.
+const archivoDir = "archivo"
 
 const ratchetPath = ".hoom/" + ratchet.FileName
 
@@ -362,8 +372,13 @@ type Snapshot struct {
 	// themselves), readable or not. hoom never creates one there, so the disk
 	// floor marks the ones a run created; nil in a hand-built photograph.
 	Directorios map[string]bool
-	Manifest    string        // hash of hoom.yaml ("" = unreadable)
-	Ratchet     *ratchet.File // nil = no baseline declared
+	// Archivadas: the rutas of the records the task files hold
+	// (lo-archivado-se-lee). They are evidence that exists: a loose file a
+	// run creates at one of them is tampering, since the loose copy would
+	// count over the archived one.
+	Archivadas map[string]bool
+	Manifest   string        // hash of hoom.yaml ("" = unreadable)
+	Ratchet    *ratchet.File // nil = no baseline declared
 	// Local (verify-en-el-entorno) is FotoLocal of the main checkout: the
 	// envelope of every role takes it before and after the run, since an
 	// ignored file never shows up in Touched and its template decides what
@@ -381,7 +396,10 @@ type Snapshot struct {
 // difference between them is what the role actually did. Its cost is linear
 // in the evidence, read whole to hash it.
 func Take(root, base string) Snapshot {
-	s := Snapshot{Touched: map[string]string{}, Evidence: map[string]bool{}, Huellas: map[string]string{}, Directorios: map[string]bool{}}
+	s := Snapshot{Touched: map[string]string{}, Evidence: map[string]bool{}, Huellas: map[string]string{}, Directorios: map[string]bool{}, Archivadas: map[string]bool{}}
+	for _, p := range archivo.Leer(root).Rutas() {
+		s.Archivadas[p] = true
+	}
 	// the disk first: it is read by descriptors and never blocks, while git
 	// reads every .gitignore, and one that is a FIFO would hang it before
 	// the floor was ever photographed (finding 5c5342)
@@ -431,7 +449,7 @@ func (s *Snapshot) fotoEvidencia(r *os.Root) {
 	if err == nil && fi.IsDir() {
 		if hoom, err := hoomfs.AbrirDirEn(r, ".hoom", fi); err == nil {
 			defer hoom.Close()
-			for _, d := range evidenceDirs {
+			for _, d := range append(evidenceDirs[:len(evidenceDirs):len(evidenceDirs)], archivoDir) {
 				s.fotoEntrada(hoom, d, ".hoom/"+d, true)
 			}
 			return
@@ -661,6 +679,7 @@ func Gate(dir, base, task string, role agents.Role, before, after Snapshot, pol 
 	// raises: no role raises a finding, the refutador included; one
 	// violation per file that says so, before the disk floor adds another
 	sc = sinSubidas(sc, role, arboles...)
+	sc = sinArchivo(sc, role, arboles...)
 	sc = pisoEnDisco(sc, arboles...)
 	sc = sinListado(sc, arboles...)
 	sc = sinTocarProtegidos(sc, dir, role, pol.Protegidos, pol.ProtegidosGit)
@@ -981,6 +1000,10 @@ func pisoEnDisco(sc ScopeResult, arboles ...Fotos) ScopeResult {
 				nuevas[p] = noRegular(p, tipo)
 				continue
 			}
+			if f.Antes.Archivadas[p] {
+				nuevas[p] = detalleArchivada
+				continue
+			}
 			if conForma(p) {
 				continue
 			}
@@ -1121,6 +1144,73 @@ func sinSubidas(sc ScopeResult, role agents.Role, arboles ...Fotos) ScopeResult 
 	return sc
 }
 
+// esArchivo says whether p is under .hoom/archivo/, where the task files
+// live (lo-archivado-se-lee).
+func esArchivo(p string) bool { return strings.HasPrefix(p, ".hoom/archivo/") }
+
+// sinArchivo marks everything the run created, changed or deleted under
+// .hoom/archivo/, in any of the trees it could write to, whatever the role
+// and whatever git lists or ignores: no role writes a task file
+// (lo-archivado-se-lee). It is ONE violation per path, with the text
+// `un <rol> no toca .hoom/archivo`: it replaces any other violation of the
+// same path.
+func sinArchivo(sc ScopeResult, role agents.Role, arboles ...Fotos) ScopeResult {
+	tocadas := map[string]bool{}
+	for _, f := range arboles {
+		for p, h := range f.Antes.Huellas {
+			if d, ok := f.Despues.Huellas[p]; esArchivo(p) && f.Despues.Huellas != nil && (!ok || d != h) {
+				tocadas[p] = true
+			}
+		}
+		for p := range f.Despues.Huellas {
+			if _, ok := f.Antes.Huellas[p]; esArchivo(p) && f.Antes.Huellas != nil && !ok {
+				tocadas[p] = true
+			}
+		}
+		for p := range f.Despues.Directorios {
+			if esArchivo(p) && f.Antes.Directorios != nil && !f.Antes.Directorios[p] {
+				tocadas[p] = true
+			}
+		}
+		for p, h := range f.Despues.Touched {
+			if esArchivo(p) && f.Antes.Touched[p] != h {
+				tocadas[p] = true
+			}
+		}
+	}
+	for _, p := range sc.Touched {
+		if esArchivo(p) {
+			tocadas[p] = true
+		}
+	}
+	if len(tocadas) == 0 {
+		return sc
+	}
+	kept := sc.Violations[:0:0]
+	for _, v := range sc.Violations {
+		if !tocadas[v.Path] {
+			kept = append(kept, v)
+		}
+	}
+	sc.Violations = kept
+	rutas := make([]string, 0, len(tocadas))
+	for p := range tocadas {
+		rutas = append(rutas, p)
+	}
+	sort.Strings(rutas)
+	for _, p := range rutas {
+		sc.Violations = append(sc.Violations, Violation{Path: p, Rule: RuleTampering,
+			Detail: fmt.Sprintf("un %s no toca .hoom/archivo", role.Slug)})
+		if !contains(sc.Touched, p) {
+			sc.Touched = append(sc.Touched, p)
+		}
+		sc.Tampering, sc.OK = true, false
+	}
+	sort.Strings(sc.Touched)
+	sortViolations(sc.Violations)
+	return sc
+}
+
 // universal applies the append-only floor to one path.
 func universal(p string, before Snapshot, loosened []string) (Violation, bool) {
 	switch {
@@ -1140,6 +1230,9 @@ func universal(p string, before Snapshot, loosened []string) (Violation, bool) {
 		return Violation{Path: p, Rule: RuleTampering,
 			Detail: "el registro de review lo escribe hoom review, no un rol"}, true
 	case strings.HasPrefix(p, ".hoom/verdicts/"), strings.HasPrefix(p, ".hoom/findings/"):
+		if before.Archivadas[p] && !before.Evidence[p] {
+			return Violation{Path: p, Rule: RuleTampering, Detail: detalleArchivada}, true
+		}
 		if before.Evidence[p] {
 			return Violation{Path: p, Rule: RuleTampering,
 				Detail: "la evidencia es append-only: este artefacto ya existia antes del run"}, true

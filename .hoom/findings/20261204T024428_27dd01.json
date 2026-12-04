@@ -1,0 +1,11 @@
+{
+  "id": "20261204T024428_27dd01",
+  "created_at": "2026-12-04T02:44:28.278766Z",
+  "severity": "medium",
+  "lens": "reliability",
+  "file": "internal/approval/approval.go",
+  "description": "INTRODUCIDO. internal/approval/approval.go:173-175 agrega todas las aprobaciones archivadas despues de las sueltas, perdiendo el orden por nombre de la union. statusSum retorna la primera firma cuyo SHA coincide (lineas 190-192). Reproduccion con el candidato: a.json y z.json validos para el mismo spec y SHA, misma fecha, firmantes First y Second; hoom spec status muestra First. Archivar solo a.json, conservando exactamente sus bytes, hace que el mismo comando muestre Second. No hay copias conflictivas de una misma ruta: son dos rutas validas distintas. Viola la equivalencia de salida de CA-838 y cambia tambien el Record que consumen los gates/detalle. Recorrer la union en el mismo orden por nombre que los sueltos.",
+  "author": "reviewer@codex",
+  "fingerprint": "7c05546906dfc18d",
+  "task": "lo-archivado-se-lee"
+}

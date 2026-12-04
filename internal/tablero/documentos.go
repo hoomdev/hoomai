@@ -190,6 +190,11 @@ func (m *Modelo) docHallazgosTarea(d *doc, det *Detalle) {
 	for _, f := range otros {
 		d.poner(linCon("  "+f.Severity+" "+donde(f)+" "+unaLinea(f.Description), gris))
 	}
+	// the review records of its task (lo-archivado-se-lee, CA-848): one
+	// that only exists archived is named <archivo>:<linea> (<ruta>)
+	for _, r := range det.Detalle.Paths.Reviews {
+		d.poner(linCon("  review: "+unaLinea(r), gris))
+	}
 }
 
 func (m *Modelo) docSobre(d *doc, c *boardcmd.Card, det *Detalle) {

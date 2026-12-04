@@ -1,0 +1,11 @@
+{
+  "id": "20261204T024427_00ea4e",
+  "created_at": "2026-12-04T02:44:27.991029Z",
+  "severity": "high",
+  "lens": "reliability",
+  "file": "internal/boardcmd/gather.go",
+  "description": "INTRODUCIDO. internal/boardcmd/gather.go:861-862 agrega a Card.Unsynced la referencia de presentacion \u003carchivo\u003e:\u003clinea\u003e (\u003cruta\u003e) en lugar de una ruta operable. Reproduccion con el candidato: crear item demo y commitearlo; dejar sin commitear .hoom/archivo/2026/x.jsonl con un hallazgo de task demo que no existe en HEAD ni suelto; ejecutar hoom item save demo. Save (internal/itemcmd/itemcmd.go:897,945) pasa ese valor a commitPaths, y Git falla con pathspec .hoom/archivo/2026/x.jsonl:1 (.hoom/findings/\u003cid\u003e.json) did not match any file(s) known to git. La tarjeta ofrece Guardar pero no puede guardar su evidencia archivada; con el mismo hallazgo suelto si funciona. Separar la referencia mostrada de los archivos fisicos que necesita guardar.",
+  "author": "reviewer@codex",
+  "fingerprint": "7c05546906dfc18d",
+  "task": "lo-archivado-se-lee"
+}

@@ -141,6 +141,7 @@ func (p *fotosPrevias) comparar(dir, task string, role agents.Role, before, befo
 		sc = sinCierres(sc, role, arboles...)
 	}
 	sc = sinSubidas(sc, role, arboles...)
+	sc = sinArchivo(sc, role, arboles...)
 	sc = pisoEnDisco(sc, arboles...)
 	sc = sinTocarProtegidos(sc, dir, role, pol.Protegidos, nil)
 	sc = conRegla(sc, mat, RuleMaterialDeGit, DetalleMaterialDeGit)

@@ -1,0 +1,11 @@
+{
+  "id": "20261204T024428_2e32e2",
+  "created_at": "2026-12-04T02:44:28.180378Z",
+  "severity": "high",
+  "lens": "reliability",
+  "file": "internal/boardcmd/timeline.go",
+  "description": "INTRODUCIDO. internal/boardcmd/timeline.go:488-490 identifica cualquier borrado historico como traslado por la sola presencia actual de esa ruta en el archivo, sin relacionarlo con el commit que archiva. Reproduccion con el candidato: aprobar .hoom/specs/demo.md y commitear; borrar su aprobacion y commitear; aprobar de nuevo el mismo contenido y commitear (se reutiliza demo_\u003chash\u003e.json). TimelineFor muestra las tres entradas A,D,A. Mover solo la aprobacion vigente a .hoom/archivo/2026/x.jsonl en otro commit hace desaparecer la entrada D del commit anterior: quedan A,A. CA-849 exige que archivar no quite entradas. Limitar la supresion al borrado del commit que realmente mueve ese registro, conservando los borrados anteriores.",
+  "author": "reviewer@codex",
+  "fingerprint": "7c05546906dfc18d",
+  "task": "lo-archivado-se-lee"
+}

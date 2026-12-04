@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/gitx"
 )
 
@@ -74,20 +75,36 @@ func RaiseEnCorrida(root, id, reason string, c Corrida) (s Subida, nueva bool, e
 		return Subida{}, false, fmt.Errorf("hallazgo no encontrado: %s", id)
 	}
 	if st, err := os.Stat(findingPath(root, id)); err != nil || !st.Mode().IsRegular() {
-		return Subida{}, false, fmt.Errorf("hallazgo no encontrado: %s", id)
+		// archived, it exists all the same (lo-archivado-se-lee)
+		if e, ok := archivo.Buscar(root, ".hoom/findings/"+id+".json", maxArchivo); err == nil || !ok || e.Err != nil {
+			return Subida{}, false, fmt.Errorf("hallazgo no encontrado: %s", id)
+		}
 	}
 	if raw, err := os.ReadFile(resPath(root, id)); err == nil {
 		if prev, motivo := parseResolution(raw); motivo == "" {
 			return Subida{}, false, fmt.Errorf("el hallazgo %s ya esta resuelto como %q: un hallazgo cerrado no se sube", id, prev.As)
 		}
+	} else if e, ok := archivo.Buscar(root, ".hoom/findings/"+id+".res.json", maxArchivo); ok && e.Err == nil {
+		if prev, motivo := parseResolution(e.Contenido); motivo == "" {
+			return Subida{}, false, fmt.Errorf("el hallazgo %s ya esta resuelto como %q: un hallazgo cerrado no se sube", id, prev.As)
+		}
 	}
 	for intento := 0; ; intento++ {
-		if raw, err := os.ReadFile(raisePath(root, id)); err == nil {
+		raw, err := os.ReadFile(raisePath(root, id))
+		donde := raisePath(root, id)
+		if os.IsNotExist(err) {
+			// an archived raise is a raise, and nothing writes a loose file
+			// on an archived ruta
+			if e, ok := archivo.Buscar(root, ".hoom/findings/"+id+".raise.json", maxArchivo); ok {
+				raw, err, donde = e.Contenido, nil, e.Origen+" ("+donde+")"
+			}
+		}
+		if err == nil {
 			prev, motivo := parseSubida(raw, id)
 			if motivo != "" {
 				// the binary never rewrites append-only evidence, as resolve
 				return Subida{}, false, fmt.Errorf("la subida existente de %s es invalida (%s): el hallazgo no sube.\nAccion: repara o borra a mano %s (el cambio queda en el diff de Git) y vuelve a subirlo",
-					id, motivo, raisePath(root, id))
+					id, motivo, donde)
 			}
 			return prev, false, nil
 		} else if !os.IsNotExist(err) {
@@ -95,7 +112,7 @@ func RaiseEnCorrida(root, id, reason string, c Corrida) (s Subida, nueva bool, e
 		}
 		s = Subida{FindingID: id, Reason: strings.TrimSpace(reason), Author: gitx.Identity(root),
 			RaisedAt: time.Now().UTC()}
-		raw, err := json.MarshalIndent(s, "", "  ")
+		raw, err = json.MarshalIndent(s, "", "  ")
 		if err != nil {
 			return Subida{}, false, err
 		}
