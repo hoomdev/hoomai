@@ -17,6 +17,7 @@ import (
 
 	"github.com/hoomdev/hoomai/internal/agents"
 	"github.com/hoomdev/hoomai/internal/approval"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/cliargs"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
@@ -90,7 +91,7 @@ func DoctorOf(ev Evidence, c Card) []Problem {
 	reg := func(parts ...string) string {
 		rel := path.Join(parts...)
 		if m, ok := ev.Archivados[rel]; ok {
-			return at(strings.TrimSuffix(m, " ("+rel+")")) + " (" + at(rel) + ")"
+			return archivo.EnDir(ev.Dir, m)
 		}
 		return at(rel)
 	}

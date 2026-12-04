@@ -7,7 +7,7 @@
 // union of the loose files and the records of every task file, as if each
 // record were the loose file of its ruta (Recorrer).
 //
-// Nobody writes task files yet: hoom only reads them. A damaged record (a
+// Sealing a task (lo-cerrado-se-archiva) writes them, with EscribirLinea. A damaged record (a
 // valid ruta whose sha256 is not the one of its texto, a texto over the cap
 // of its kind, or two archived copies that differ with no loose one) reads
 // as an unreadable file at its ruta, and its error names <archivo>:<linea>.
@@ -25,10 +25,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 )
@@ -166,26 +168,18 @@ func (a *Archivados) leerAnio(r *os.Root, anio, rel string) {
 	}
 }
 
-// leerLineas parses the lines of the task file rel. An empty line at the end
-// does not count; any other line that is not a record of a valid ruta is in
-// Ilegibles.
+// leerLineas parses the lines of the task file rel (LeerLineas): every line
+// that is no record of a valid ruta is in Ilegibles.
 func (a *Archivados) leerLineas(rel string, raw []byte) {
-	lineas := bytes.Split(raw, []byte("\n"))
-	if len(lineas) > 0 && len(lineas[len(lineas)-1]) == 0 {
-		lineas = lineas[:len(lineas)-1] // what comes after the last "\n"
+	regs, ilegibles := LeerLineas(raw)
+	for _, n := range ilegibles {
+		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s:%d", rel, n))
 	}
-	if len(lineas) > 0 && len(lineas[len(lineas)-1]) == 0 {
-		lineas = lineas[:len(lineas)-1] // an empty line at the end
-	}
-	for i, l := range lineas {
-		ref := fmt.Sprintf("%s:%d", rel, i+1)
-		carpeta, nombre, texto, sum, ok := parsearLinea(l)
-		if !ok {
-			a.Ilegibles = append(a.Ilegibles, "archivo ilegible "+ref)
-			continue
-		}
-		reg := registro{ref: ref, texto: texto}
-		if s := sha256.Sum256(texto); hex.EncodeToString(s[:]) != sum {
+	for _, l := range regs {
+		ref := fmt.Sprintf("%s:%d", rel, l.Num)
+		carpeta, nombre, _ := RutaValida(l.Ruta)
+		reg := registro{ref: ref, texto: l.Texto}
+		if !l.Sano {
 			reg.err = fmt.Errorf("%s: el sha256 no es el de su texto", ref)
 		}
 		m := a.porCarpeta[carpeta]
@@ -194,8 +188,82 @@ func (a *Archivados) leerLineas(rel string, raw []byte) {
 			a.porCarpeta[carpeta] = m
 		}
 		m[nombre] = append(m[nombre], reg)
-		a.porArchivo[rel] = append(a.porArchivo[rel], Ubicado{Ref: ref, Ruta: ".hoom/" + carpeta + "/" + nombre})
+		a.porArchivo[rel] = append(a.porArchivo[rel], Ubicado{Ref: ref, Ruta: l.Ruta})
 	}
+}
+
+// Linea is one line of a task file that is a record of a valid ruta: its
+// number (from 1), its ruta, its texto and whether its sha256 is the one of
+// its texto.
+type Linea struct {
+	Num   int
+	Ruta  string
+	Texto []byte
+	Sano  bool
+}
+
+// LeerLineas parses the bytes of a task file, the one place that knows its
+// line: the records of a valid ruta, in order, and the numbers of the lines
+// that are no record. An empty line at the end does not count.
+func LeerLineas(raw []byte) (regs []Linea, ilegibles []int) {
+	lineas := bytes.Split(raw, []byte("\n"))
+	if len(lineas) > 0 && len(lineas[len(lineas)-1]) == 0 {
+		lineas = lineas[:len(lineas)-1] // what comes after the last "\n"
+	}
+	if len(lineas) > 0 && len(lineas[len(lineas)-1]) == 0 {
+		lineas = lineas[:len(lineas)-1] // an empty line at the end
+	}
+	for i, l := range lineas {
+		carpeta, nombre, texto, sum, ok := parsearLinea(l)
+		if !ok {
+			ilegibles = append(ilegibles, i+1)
+			continue
+		}
+		s := sha256.Sum256(texto)
+		regs = append(regs, Linea{Num: i + 1, Ruta: ".hoom/" + carpeta + "/" + nombre, Texto: texto,
+			Sano: hex.EncodeToString(s[:]) == sum})
+	}
+	return regs, ilegibles
+}
+
+// lineaJSON is a line as hoom writes it: exactly ruta, sha256 and texto.
+type lineaJSON struct {
+	Ruta   string `json:"ruta"`
+	SHA256 string `json:"sha256"`
+	Texto  string `json:"texto"`
+}
+
+// EscribirLinea is the line of a task file that holds the record ruta with
+// the bytes texto, "\n" included: the one place that writes it. A ruta that
+// is not valid, or a texto that is not UTF-8 (a JSON text would not give it
+// back byte for byte), is an error.
+func EscribirLinea(ruta string, texto []byte) ([]byte, error) {
+	if _, _, ok := RutaValida(ruta); !ok {
+		return nil, fmt.Errorf("%s no es la ruta de un registro", ruta)
+	}
+	if !utf8.Valid(texto) {
+		return nil, fmt.Errorf("%s no es texto UTF-8", ruta)
+	}
+	s := sha256.Sum256(texto)
+	raw, err := json.Marshal(lineaJSON{Ruta: ruta, SHA256: hex.EncodeToString(s[:]), Texto: string(texto)})
+	if err != nil {
+		return nil, err
+	}
+	return append(raw, '\n'), nil
+}
+
+// EsNombreDeTarea says whether slug can be the <nombre> of a task file
+// (<slug>.jsonl).
+func EsNombreDeTarea(slug string) bool { return nombreRe.MatchString(slug + ".jsonl") }
+
+// EnDir is the path p, as Mostrar shows it in the evidence tree dir, as the
+// project root sees it: dir before the path, and for a record shown
+// `<archivo>:<linea> (<ruta>)` before both. The one place that builds it.
+func EnDir(dir, p string) string {
+	if m := formaRe.FindStringSubmatch(p); m != nil {
+		return path.Join(dir, m[1]) + " (" + path.Join(dir, m[2]) + ")"
+	}
+	return path.Join(dir, p)
 }
 
 // DeArchivo are the records of the task file rel (relative to the project

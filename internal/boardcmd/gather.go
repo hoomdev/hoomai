@@ -2,9 +2,6 @@ package boardcmd
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -813,7 +810,7 @@ func (g *gatherer) uncommitted(ev Evidence, t *tree, dir string, verdicts []*ver
 	rootItem := item.RelPath(s)
 	if ev.Worktree {
 		for _, p := range t.sinCommitear() {
-			out = append(out, conDir(ev.Dir, p))
+			out = append(out, archivo.EnDir(ev.Dir, p))
 		}
 		for _, p := range g.tree(g.root).uncommitted() {
 			if p == rootItem {
@@ -886,15 +883,9 @@ func (t *tree) enHead(arch, ruta string) bool {
 	if err != nil || !ok {
 		return false
 	}
-	sum := sha256.Sum256(e.Contenido)
-	quiero := hex.EncodeToString(sum[:])
-	for _, l := range bytes.Split(raw, []byte("\n")) {
-		var r struct {
-			Ruta   string `json:"ruta"`
-			SHA256 string `json:"sha256"`
-			Texto  string `json:"texto"`
-		}
-		if json.Unmarshal(l, &r) == nil && r.Ruta == ruta && r.SHA256 == quiero && r.Texto == string(e.Contenido) {
+	regs, _ := archivo.LeerLineas(raw)
+	for _, l := range regs {
+		if l.Sano && l.Ruta == ruta && bytes.Equal(l.Texto, e.Contenido) {
 			return true
 		}
 	}
@@ -922,15 +913,6 @@ func (t *tree) soloArchivados() map[string]string {
 func esRegistro(p string) bool {
 	_, _, ok := archivo.RutaValida(p)
 	return ok
-}
-
-// conDir is the path p of the evidence tree dir as the root sees it, a
-// record shown `<archivo>:<linea> (<ruta>)` with dir on both paths.
-func conDir(dir, p string) string {
-	if r := archivo.RutaMostrada(p); r != p {
-		return dir + "/" + strings.TrimSuffix(p, " ("+r+")") + " (" + dir + "/" + r + ")"
-	}
-	return dir + "/" + p
 }
 
 // ordenarPorRuta sorts paths by the ruta each one shows
