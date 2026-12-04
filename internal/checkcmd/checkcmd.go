@@ -75,9 +75,15 @@ func (r Result) ExitCode() int {
 // reads the verdicts from the newest name down and stops at the reference
 // (verdict.UltimoCompleto): the same reference as reading them all, and only
 // the unreadable ones it got to read are said on stderr (lo-cerrado-no-cuesta,
-// P4).
+// P4). A fingerprint git could not compute (gitx.Info.ErrHuella) is an
+// error that names why.
 func Run(root, base string) (Result, error) {
 	git := gitx.Snapshot(root, base)
+	if git.ErrHuella != nil {
+		// without a fingerprint there is nothing to compare: never green,
+		// never another fingerprint (lo-cerrado-se-archiva)
+		return Result{}, git.ErrHuella
+	}
 	ref, alguno, warnings, err := verdict.UltimoCompleto(root)
 	for _, w := range warnings {
 		fmt.Fprintln(os.Stderr, "hoom:", w)
@@ -91,7 +97,11 @@ func Run(root, base string) (Result, error) {
 // RunCon is Run on the verdicts all already read (verdict.LoadAll's order,
 // oldest first): it reads none and writes nothing.
 func RunCon(root, base string, all []*verdict.Verdict) (Result, error) {
-	return conRef(gitx.Snapshot(root, base), verdict.LatestComplete(all), len(all) > 0), nil
+	git := gitx.Snapshot(root, base)
+	if git.ErrHuella != nil {
+		return Result{}, git.ErrHuella
+	}
+	return conRef(git, verdict.LatestComplete(all), len(all) > 0), nil
 }
 
 // conRef is the check of the tree git against the reference last, the
