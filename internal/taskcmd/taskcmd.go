@@ -28,6 +28,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/profiles"
 	"github.com/hoomdev/hoomai/internal/runcmd"
+	"github.com/hoomdev/hoomai/internal/sellado"
 	"github.com/hoomdev/hoomai/internal/verdict"
 )
 
@@ -274,6 +275,11 @@ func taskState(wt, base string) (state, verdictID string) {
 // findings of the task that do not block, finding.Bloquea):
 // `pendientes: 3 medium, 5 low abiertos (hoom finding list --open)`, naming
 // only the severities present, or `sin pendientes`.
+//
+// Without --force, once the card is marked done it seals the task in root
+// when the tip of hoom/<slug> is already in root's HEAD (sellarAlCerrar,
+// lo-cerrado-se-archiva). A sealing that fails says why and never undoes the
+// close.
 func Done(root, slug, base string, force bool) error {
 	if err := checkSlug(slug); err != nil {
 		return err
@@ -361,10 +367,53 @@ func Done(root, slug, base string, force bool) error {
 	}
 	fmt.Println(pendientes)
 	fmt.Println(itemNote)
+	if !force {
+		// after the card is marked done: a sealing that fails never undoes
+		// the close (lo-cerrado-se-archiva)
+		for _, l := range sellarAlCerrar(root, slug, branch) {
+			fmt.Println(l)
+		}
+	}
 	fmt.Printf("  la rama %s queda lista para integrar:\n", branch)
 	fmt.Printf("    git merge --no-ff %s\n", branch)
 	fmt.Printf("    git branch -d %s   (despues del merge)\n", branch)
 	return nil
+}
+
+// sellarAlCerrar seals the task slug in root (sellado.Sellar) when the tip
+// of its branch is already in root's HEAD, and gives the lines task done
+// prints about it: `hoom: sellados <n> registros de <slug> en <archivo> -
+// commitealo con la tarjeta`, or why it did not seal and the action that
+// seals it later. The records it leaves loose (uncommitted or changed) are
+// named.
+func sellarAlCerrar(root, slug, branch string) []string {
+	accion := "hoom archivar " + slug + " --si"
+	tip, err := run(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil || tip == "" {
+		return []string{fmt.Sprintf("hoom: sin sellar: la rama %s no esta en este arbol; despues de integrarla: %s", branch, accion)}
+	}
+	if _, err := run(root, "merge-base", "--is-ancestor", tip, "HEAD"); err != nil {
+		return []string{fmt.Sprintf("hoom: sin sellar: la rama %s no esta en este arbol; despues de integrarla: %s", branch, accion)}
+	}
+	unlock, err := sellado.Bloquear(root)
+	if err != nil {
+		return []string{fmt.Sprintf("hoom: sin sellar: %v; despues: %s", err, accion)}
+	}
+	defer unlock()
+	res, err := sellado.Sellar(root, slug, time.Now())
+	var out []string
+	for _, n := range res.NoSellados {
+		out = append(out, fmt.Sprintf("hoom: %s no se sella: %s", n.Ruta, n.Motivo))
+	}
+	switch {
+	case err != nil:
+		out = append(out, fmt.Sprintf("hoom: sin sellar: %v; cuando lo resuelvas: %s", err, accion))
+	case res.Registros == 0:
+		out = append(out, fmt.Sprintf("hoom: nada que sellar de %s", slug))
+	default:
+		out = append(out, fmt.Sprintf("hoom: sellados %d registros de %s en %s - commitealo con la tarjeta", res.Registros, slug, res.Archivo))
+	}
+	return out
 }
 
 // lineaPendientes is the line `hoom task done` prints right after its

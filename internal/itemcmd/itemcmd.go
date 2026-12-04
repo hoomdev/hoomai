@@ -899,6 +899,17 @@ func Save(root, base, blockOn, slug string, expect []string) (SaveResult, error)
 	if expect != nil && !sameSet(expect, paths) {
 		return SaveResult{}, fmt.Errorf("%s", ErrChanged)
 	}
+	// the move of a sealed task goes in the same commit as the card: its
+	// task file and the loose files that went to it (lo-cerrado-se-archiva)
+	traslado, err := Traslado(root, slug)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	for _, p := range traslado {
+		if !contiene(paths, p) {
+			paths = append(paths, p)
+		}
+	}
 	if len(paths) == 0 {
 		return res, nil
 	}

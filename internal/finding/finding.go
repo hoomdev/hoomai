@@ -329,6 +329,15 @@ func parseResolution(raw []byte) (Resolution, string) {
 	return r, ""
 }
 
+// ResolucionValida says whether raw is a resolution that closes its finding
+// (parseResolution, the single definition of "closed") and of which finding:
+// what sealing a task (lo-cerrado-se-archiva) needs to know which findings
+// are closed.
+func ResolucionValida(raw []byte) (findingID string, ok bool) {
+	r, motivo := parseResolution(raw)
+	return r.FindingID, motivo == ""
+}
+
 // scanned is one read of .hoom/findings/: the findings that parsed, the
 // finding files that did not (a gate cannot know what they say, so it fails
 // closed on them) and the warnings about resolutions that close nothing.

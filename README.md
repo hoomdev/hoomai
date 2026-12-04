@@ -172,7 +172,8 @@ La narracion del agente no cuenta; solo cuenta la evidencia.
 | `hoom task list` | Estado de las tareas activas (verde listo / drift / rojo / sin veredicto) |
 | `hoom task list --json` | El mismo estado como JSON en stdout |
 | `hoom task discard <slug> [--yes] [--json]` | Descarta lo que el espacio de trabajo de la tarea tiene sin guardar FUERA de `.hoom/`: lo que `HEAD` tiene vuelve a como estaba, lo nuevo se borra. La evidencia (veredictos, hallazgos, aprobaciones, registros) nunca se descarta. Sin `--yes` solo lista y sale con 1; se niega con un run activo en el arbol |
-| `hoom task done <slug>` | Cierra la tarea SOLO con veredicto verde, huella coincidente y todo commiteado. Si el arbol donde corre tiene el item de la tarea, le escribe `hecho_en` y `commit_final` (la punta de `hoom/<slug>`); con `--force` nunca lo marca hecho |
+| `hoom task done <slug>` | Cierra la tarea SOLO con veredicto verde, huella coincidente y todo commiteado. Si el arbol donde corre tiene el item de la tarea, le escribe `hecho_en` y `commit_final` (la punta de `hoom/<slug>`); con la rama ya integrada en ese arbol, sella la tarea (ver "Lo cerrado se archiva"); con `--force` nunca lo marca hecho ni sella |
+| `hoom archivar [<slug>...] [--si] [--json]` | Lo cerrado se archiva: lista (y con `--si` sella) los registros commiteados de las tarjetas en Hecho en su archivo de tarea, con prueba de que la lectura da lo mismo; sin nada para sellar, `nada que sellar` |
 | `hoom item add "<titulo>"` | Crea la tarjeta como archivo: `.hoom/items/<slug>.yaml` (viaja en git, uno por item). `--tipo feature\|bug\|refactor\|seguridad\|docs\|test`, `--prioridad alta\|media\|baja`, `--presupuesto-usd x`, `--pedido "..."`, `--slug s`, `--auto hasta-humano` (el piloto automatico: el Studio y `hoom piloto`; exige `--presupuesto-usd`), `--riesgo bajo\|normal\|alto` (cuanta review exige la tarjeta; sin el flag, normal), `--json`. El slug es tambien el del spec y el de la tarea |
 | `hoom item list [--json]` / `hoom item show <slug> [--json]` | Los items del arbol actual; `show` suma su tarjeta (columna, que falta, siguiente paso, subestados y, en `--json`, las acciones validas, adonde se puede soltar y el fantasma) |
 | `hoom item set <slug> [--riesgo bajo\|normal\|alto] [--auto hasta-humano\|no] [--presupuesto-usd x] [--tope-palabras n] [--tope-criterios n] [--motivo "<por que>"] [--json]` | Cambia el riesgo, el piloto automatico (`--auto no` lo quita), el tope en USD o el tope del spec de la tarjeta; sin ninguno es un error de uso (exit 2). `--auto hasta-humano` en una tarjeta que queda sin presupuesto se niega (exit 1), y `--presupuesto-usd` acepta solo un numero mayor que 0 (si no, exit 2). `--tope-palabras n` y `--tope-criterios n` (un entero >= 0; 0 = sin tope para esa tarjeta) escriben `tope_palabras` / `tope_criterios` con `tope_motivo`, `tope_por` y `tope_en`, y reemplazan al tope de `hoom.yaml` solo para ella (ver «El tope del spec»); piden `--motivo` que no este en blanco, y un valor que no es entero, un tope sin motivo o un motivo sin tope salen con exit 1 sin tocar nada. Lo hace una persona (con `$HOOM_ROLE` se niega) y no en una tarjeta en Hecho; escribe en el item del checkout principal si lo tiene, que es de donde la tarjeta lo lee, y queda sin guardar: se guarda con `hoom item save` |
@@ -498,8 +499,8 @@ En un worktree de tarea actua sobre el `.hoom/` de ese arbol.
 
 Un archivo de tarea junta en un solo archivo los registros cerrados de una
 tarea: hallazgos (con sus resoluciones y subidas), veredictos, reviews y
-aprobaciones. hoom todavia no escribe archivos de tarea, pero ya los lee: un
-registro archivado cuenta igual que su archivo suelto.
+aprobaciones. hoom los lee (un registro archivado cuenta igual que su archivo
+suelto) y los escribe al sellar una tarea (ver "Lo cerrado se archiva").
 
 - Vive en `.hoom/archivo/<AAAA>/<nombre>.jsonl`: `<AAAA>` son cuatro digitos
   y `<nombre>` empieza con una minuscula o un digito y sigue con minusculas,
@@ -540,6 +541,61 @@ registro archivado cuenta igual que su archivo suelto.
   producto o pruebas, y suma al tamano `hoom` del veredicto. El arbol ciego
   del test-writer no lo lleva, y un run de cualquier rol que crea, cambia o
   borra algo ahi termina NO ENTREGABLE con `un <rol> no toca .hoom/archivo`.
+
+## Lo cerrado se archiva (hoom archivar)
+
+Sellar una tarea pasa sus registros cerrados de cientos de archivos sueltos a
+su archivo de tarea `.hoom/archivo/<AAAA>/<slug>.jsonl`, sin perder nada.
+
+```
+hoom archivar [<slug>...] [--si] [--json]
+```
+
+- Se sellan los registros de la tarea `<slug>`: sus hallazgos cerrados (con
+  `task: <slug>` y una resolucion valida) con su resolucion y su subida, sus
+  reviews (`task: <slug>`) y sus veredictos (los del spec
+  `.hoom/specs/<slug>.md` y, sin spec, los de la rama `hoom/<slug>`). Quedan
+  sueltos los hallazgos abiertos, las aprobaciones, lo de otra tarea o sin
+  tarea y lo ilegible.
+- Solo se sella lo commiteado en `HEAD` y sin cambios en el arbol, con los
+  bytes de `HEAD`; lo demas se nombra (`<ruta> de <slug> no se sella: sin
+  commitear`). El archivo de tarea es el que la tarea ya tiene, en cualquier
+  anio (las lineas nuevas van al final), o el del anio UTC de hoy.
+- **Sin `--si` es en seco**: una linea por tarjeta en Hecho con registros
+  para sellar (`<slug>: <n> registros -> <archivo>`), el total de sueltos que
+  dejarian de existir y, aparte, las tareas sin tarjeta (`sin tarjeta: <slug>
+  (<n> registros): se sella nombrandola`). No escribe nada.
+- **Con `--si`** sella las tarjetas en Hecho, o solo las nombradas: una
+  tarjeta en Hecho o una tarea sin tarjeta y sin espacio de trabajo. Si una
+  nombrada no cumple, se niega con su motivo y no sella ninguna. Sin nada
+  para sellar dice `nada que sellar` y sale con 0.
+- **La prueba**: antes de escribir se niega si un registro ya esta archivado
+  con otros bytes o si el archivo de tarea no es un archivo regular o tiene
+  lineas ilegibles. Despues de escribir y borrar los sueltos vuelve a leer la
+  union de las cuatro carpetas: los mismos registros con los mismos bytes,
+  los mismos avisos e ilegibles y la misma huella del cambio. Si algo
+  difiere lo deshace todo (el archivo de tarea como estaba, los sueltos desde
+  `HEAD`), nombra la primera diferencia y sale con 1; las tareas ya selladas
+  en esa corrida quedan.
+- Corre en el arbol principal: dentro de `.hoom/worktrees/<slug>` se niega.
+  Un sellado a la vez por proyecto: el segundo se niega sin esperar.
+- Lo sellado queda sin commitear. `hoom guardar <slug>` (o `hoom item save
+  <slug>`) lo guarda en un solo commit con la tarjeta: el archivo de tarea y
+  los borrados de los sueltos que pasaron a el. Si el archivo de tarea tiene
+  lineas sin commitear de otra tarjeta, se niega nombrandolas.
+
+**Al cerrar una tarea.** `hoom task done <slug>` sin `--force`, despues de
+marcar la tarjeta hecha, sella la tarea si la punta de `hoom/<slug>` ya esta
+en `HEAD` e imprime `hoom: sellados <n> registros de <slug> en <archivo> -
+commitealo con la tarjeta`. Con la rama sin integrar imprime `hoom: sin
+sellar: la rama hoom/<slug> no esta en este arbol; despues de integrarla: hoom
+archivar <slug> --si`. Un sellado que falla no deshace el cierre: imprime el
+motivo y la misma accion. Con `--force` no sella.
+
+Con una aprobacion que solo esta archivada, su identidad en la huella sale de
+`git hash-object --path`, acotado por el mismo tope que los listados de git:
+si falla o no responde, `hoom check` y `hoom verify` fallan nombrando la
+aprobacion y el motivo, y la huella nunca se calcula de otra forma.
 
 ## El cockpit (hoom cockpit)
 
