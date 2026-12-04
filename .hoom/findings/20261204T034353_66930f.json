@@ -1,0 +1,11 @@
+{
+  "id": "20261204T034353_66930f",
+  "created_at": "2026-12-04T03:43:53.653164Z",
+  "severity": "medium",
+  "lens": "resilience",
+  "file": "internal/gitx/gitx.go",
+  "description": "INTRODUCIDO en esta delta: internal/gitx/gitx.go:336-337 oculta el fallo de blobComoEn y sustituye el blob normalizado por un hash de bytes crudos. Reproduccion con el codigo del candidato compilado en /tmp: una aprobacion con CRLF, atributos *.json text eol=lf y su traslado ya commiteado a .hoom/archivo/2026/x.jsonl conservan la huella b529932dc80c39da; ejecutar hoom check --json con TMPDIR apuntando a un directorio inexistente devuelve d271e05ef1e12a7b, sin aviso ni cambio del arbol. os.CreateTemp falla en :360, pero el fallback ignora los atributos y publica otra identidad como valida. Un temporal indisponible (o un filtro requerido que falla) debe producir un error explicito o preservar la normalizacion, en vez de cambiar silenciosamente la huella y el resultado de check (CA-845).",
+  "author": "reviewer@codex",
+  "fingerprint": "e39e4979bcdab7be",
+  "task": "lo-archivado-se-lee"
+}
