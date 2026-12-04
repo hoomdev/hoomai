@@ -1,0 +1,11 @@
+{
+  "id": "20261204T024428_1d8f53",
+  "created_at": "2026-12-04T02:44:28.081616Z",
+  "severity": "high",
+  "lens": "reliability",
+  "file": "internal/gitx/gitx.go",
+  "description": "INTRODUCIDO. internal/gitx/gitx.go:327-329 calcula el blob de una aprobacion archivada directamente sobre sus bytes con blobGit, mientras la aprobacion suelta se identifica mediante git hash-object (lineas 301-313), que aplica los atributos de Git. Reproduccion con el candidato: .gitattributes con *.json text eol=lf, aprobacion valida con finales CRLF, commit y hoom verify; hoom check --json da ok=true, huella 70c311b858ff60b4. Mover exactamente esos bytes a un registro JSONL valido y borrar el suelto da ok=false, reason=drift, huella 1e45ec7d3417ad99, sin cambiar producto ni la aprobacion. Viola CA-845 y hace que archivar invalide un verde. El calculo sintetico debe preservar la misma normalizacion que Git aplica a la ruta suelta.",
+  "author": "reviewer@codex",
+  "fingerprint": "7c05546906dfc18d",
+  "task": "lo-archivado-se-lee"
+}
