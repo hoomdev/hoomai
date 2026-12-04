@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T024453_4cdaa1",
+  "as": "corregido",
+  "evidence": "Corregido en 3966552 (writer, ronda 1): reaprobar se niega con file exists si la ruta alternativa con hash esta archivada. Reproducido por el orquestador: TestHallazgo_4cdaa1 falla en 41ee825 (la reaprobacion no se niega) y pasa en 3966552.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T03:40:44.446785Z"
+}
