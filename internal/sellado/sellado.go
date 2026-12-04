@@ -27,7 +27,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -203,14 +202,17 @@ func tareaDelVeredicto(root string, raw []byte) string {
 		}
 		return t
 	}
-	if filepath.IsAbs(spec) {
-		rel, err := filepath.Rel(root, spec)
-		if err != nil {
+	spec = path.Clean(filepath.ToSlash(spec))
+	if filepath.IsAbs(filepath.FromSlash(spec)) || path.IsAbs(spec) {
+		// an absolute spec is the one of the tree where verify ran: a
+		// worktree that is gone, another clone. Its task is the one of its
+		// last three parts, .hoom/specs/<slug>.md (finding 455d38).
+		dir := path.Dir(spec)
+		if path.Base(dir) != "specs" || path.Base(path.Dir(dir)) != ".hoom" {
 			return ""
 		}
-		spec = rel
+		spec = ".hoom/specs/" + path.Base(spec)
 	}
-	spec = path.Clean(filepath.ToSlash(spec))
 	t, ok := strings.CutPrefix(spec, ".hoom/specs/")
 	if !ok || strings.Contains(t, "/") {
 		return ""
@@ -226,6 +228,37 @@ func tareaDelVeredicto(root string, raw []byte) string {
 // raise: the finding's; a review: its task; a verdict: its spec's or its
 // branch's), "" when it has none or cannot be read.
 func (u *Union) TareaDe(ruta string) string { return u.tareaDe[ruta] }
+
+// TareaDeRegistro is the task of the record ruta with the bytes texto, read
+// from those bytes and not from the copy that wins in the union (finding
+// 4f3f50): a finding's or a review's task, a verdict's spec or branch. A
+// resolution or a raise names no task: theirs is the one of their finding in
+// the union. "" when it has none or the bytes cannot be read.
+func (u *Union) TareaDeRegistro(ruta string, texto []byte) string {
+	carpeta, nombre, _ := archivo.RutaValida(ruta)
+	switch carpeta {
+	case "findings":
+		for _, suf := range []string{".res.json", ".raise.json"} {
+			if id, ok := strings.CutSuffix(nombre, suf); ok {
+				return u.tareaDe[".hoom/findings/"+id+".json"]
+			}
+		}
+		var f finding.Finding
+		if json.Unmarshal(texto, &f) == nil && f.ID+".json" == nombre {
+			return f.Task
+		}
+	case "reviews":
+		var rv struct {
+			Task string `json:"task"`
+		}
+		if json.Unmarshal(texto, &rv) == nil {
+			return rv.Task
+		}
+	case "verdicts":
+		return tareaDelVeredicto(u.root, texto)
+	}
+	return ""
+}
 
 // Tareas are the tasks with a loose record to seal or to name, by name.
 func (u *Union) Tareas() []string {
@@ -323,78 +356,124 @@ func enHead(root string, rutas []string) (map[string][]byte, map[string]bool, er
 			sucios[strings.TrimPrefix(l[3:], prefijo)] = true
 		}
 	}
-	head := map[string][]byte{}
-	var pedir []string
-	for _, r := range rutas {
-		if !strings.ContainsAny(r, "\n\r") {
-			pedir = append(pedir, r)
-		}
-	}
-	if len(pedir) == 0 {
-		return head, sucios, nil
-	}
-	cmd := exec.Command("git", "cat-file", "--batch")
-	cmd.Dir = root
-	var in bytes.Buffer
-	for _, r := range pedir {
-		in.WriteString("HEAD:" + prefijo + r + "\n")
-	}
-	cmd.Stdin = &in
-	var errb bytes.Buffer
-	cmd.Stderr = &errb
-	out, err := cmd.StdoutPipe()
+	head, err := enHeadCon(root, prefijo, rutas)
 	if err != nil {
 		return nil, nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, nil, err
-	}
-	br := bufio.NewReader(out)
-	var lerr error
-	for _, r := range pedir {
-		cab, err := br.ReadString('\n')
-		if err != nil {
-			lerr = fmt.Errorf("git cat-file --batch: %v", err)
-			break
-		}
-		campos := strings.Fields(cab)
-		if len(campos) != 3 {
-			continue // missing (or ambiguous): not in HEAD
-		}
-		n, err := strconv.ParseInt(campos[2], 10, 64)
-		if err != nil || n < 0 || n > maxRegistro {
-			lerr = fmt.Errorf("git cat-file --batch: tamano %q de %s", campos[2], r)
-			break
-		}
-		buf := make([]byte, n+1)
-		if _, err := io.ReadFull(br, buf); err != nil {
-			lerr = fmt.Errorf("git cat-file --batch: %v", err)
-			break
-		}
-		if campos[1] == "blob" {
-			head[r] = buf[:n]
-		}
-	}
-	_, _ = io.Copy(io.Discard, br)
-	if err := cmd.Wait(); err != nil && lerr == nil {
-		lerr = fmt.Errorf("git cat-file --batch: %v: %s", err, strings.TrimSpace(errb.String()))
-	}
-	if lerr != nil {
-		return nil, nil, lerr
 	}
 	return head, sucios, nil
 }
 
-func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	var errb bytes.Buffer
-	cmd.Stderr = &errb
-	out, err := cmd.Output()
+// BytesEnHead are the bytes in HEAD of each ruta of root, only the ones HEAD
+// has.
+func BytesEnHead(root string, rutas []string) (map[string][]byte, error) {
+	prefijo, err := git(root, "rev-parse", "--show-prefix")
 	if err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+		return nil, err
 	}
-	return string(out), nil
+	return enHeadCon(root, strings.TrimSpace(prefijo), rutas)
+}
+
+func enHeadCon(root, prefijo string, rutas []string) (map[string][]byte, error) {
+	var pedir []string
+	for _, r := range rutas {
+		if !strings.ContainsAny(r, "\n\r") {
+			pedir = append(pedir, "HEAD:"+prefijo+r)
+		}
+	}
+	blobs, err := catFile(root, pedir)
+	if err != nil {
+		return nil, err
+	}
+	head := map[string][]byte{}
+	for _, r := range rutas {
+		if b, ok := blobs["HEAD:"+prefijo+r]; ok {
+			head[r] = b
+		}
+	}
+	return head, nil
+}
+
+// LineasEnHead are the healthy lines of every task file of the tree of HEAD,
+// whatever its name and its year: what HEAD holds archived.
+func LineasEnHead(root string) ([]archivo.Linea, error) {
+	ls, err := git(root, "ls-tree", "-r", "-z", "HEAD", "--", ".hoom/"+archivo.Dir)
+	if err != nil {
+		return nil, err
+	}
+	var oids []string
+	for _, e := range strings.Split(ls, "\x00") {
+		meta, p, ok := strings.Cut(e, "\t")
+		campos := strings.Fields(meta)
+		if !ok || len(campos) != 3 || campos[1] != "blob" {
+			continue
+		}
+		partes := strings.Split(strings.TrimPrefix(p, ".hoom/"+archivo.Dir+"/"), "/")
+		if len(partes) == 2 && archivo.EsArchivoDeTarea(partes[0], partes[1]) {
+			oids = append(oids, campos[2])
+		}
+	}
+	blobs, err := catFile(root, oids)
+	if err != nil {
+		return nil, err
+	}
+	var out []archivo.Linea
+	for _, o := range oids {
+		regs, _ := archivo.LeerLineas(blobs[o])
+		for _, l := range regs {
+			if l.Sano {
+				out = append(out, l)
+			}
+		}
+	}
+	return out, nil
+}
+
+// catFile are the blobs git cat-file --batch gives for each object of
+// pedir, by the object as asked; one missing (or not a blob) is not there.
+func catFile(root string, pedir []string) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	if len(pedir) == 0 {
+		return out, nil
+	}
+	var in bytes.Buffer
+	for _, p := range pedir {
+		in.WriteString(p + "\n")
+	}
+	raw, err := gitx.SalidaConTope(root, gitx.TopeListado, &in, "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	br := bufio.NewReader(bytes.NewReader(raw))
+	for _, p := range pedir {
+		cab, err := br.ReadString('\n')
+		if err != nil {
+			return nil, fmt.Errorf("git cat-file --batch: %v", err)
+		}
+		campos := strings.Fields(cab)
+		if len(campos) != 3 {
+			continue // missing (or ambiguous)
+		}
+		n, err := strconv.ParseInt(campos[2], 10, 64)
+		if err != nil || n < 0 || n > maxRegistro {
+			return nil, fmt.Errorf("git cat-file --batch: tamano %q de %s", campos[2], p)
+		}
+		buf := make([]byte, n+1)
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return nil, fmt.Errorf("git cat-file --batch: %v", err)
+		}
+		if campos[1] == "blob" {
+			out[p] = buf[:n]
+		}
+	}
+	return out, nil
+}
+
+// git runs git in dir the way hoom reads a tree: bounded by
+// gitx.TopeListado, with its hooks and filters in its process group and
+// without the fsmonitor (finding 0f4078).
+func git(dir string, args ...string) (string, error) {
+	out, err := gitx.SalidaConTope(dir, gitx.TopeListado, nil, args...)
+	return string(out), err
 }
 
 // ArchivoDe is the task file of slug, relative to root: the one it already

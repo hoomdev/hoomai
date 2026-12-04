@@ -271,3 +271,41 @@ func TestCA866_ArchivoDeTareaQueEsUnEnlace(t *testing.T) {
 	}
 	lcsSiguenSueltos(t, "CA-866", dir, p.sella["precios"])
 }
+
+// Hallazgo 0f4078: el sellado no corre el core.fsmonitor del repositorio
+// (git lo arrancaria en git status y un hook que no termina colgaria el
+// sellado con el lock tomado): hoom archivar --si termina, sella y el hook
+// nunca corrio.
+func TestHallazgo0f4078_ElSelladoNoCorreElFsmonitor(t *testing.T) {
+	bin := qcHoom(t)
+	dir := vdtRepo(t, lalBlockOn)
+	lcsItem(t, dir, "demo", "Demo", true)
+	rv := lcsReview(t, dir, "20261121T101500_c00001", "demo", ".hoom/specs/demo.md", "", lcsT0)
+	lcsCommit(t, dir, "review de demo")
+	ctl := t.TempDir()
+	marca := filepath.Join(ctl, "corrio")
+	pids := filepath.Join(ctl, "pids")
+	script := filepath.Join(ctl, "fsmonitor.sh")
+	body := "#!/bin/sh\ntouch '" + marca + "'\nsleep 1000 &\necho $! >> '" + pids + "'\nwait\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		raw, _ := os.ReadFile(pids)
+		for _, l := range strings.Fields(string(raw)) {
+			if n, err := strconv.Atoi(l); err == nil {
+				_ = syscall.Kill(n, syscall.SIGKILL)
+			}
+		}
+	})
+	qcGit(t, dir, "config", "core.fsmonitor", script)
+	r := lcsCorrerConTope(t, "0f4078", bin, dir, "archivar", "demo", "--si")
+	if r.exit != 0 {
+		t.Fatalf("0f4078: archivar demo --si sale 0: %d\n%s", r.exit, r.todo())
+	}
+	if lcsExisteAbs(marca) {
+		t.Fatalf("0f4078: el sellado no corre el core.fsmonitor del repositorio")
+	}
+	qcGit(t, dir, "config", "--unset", "core.fsmonitor")
+	lcsSellado(t, "0f4078", dir, lcsArchivo("demo"), []string{rv})
+}

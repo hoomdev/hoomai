@@ -139,9 +139,16 @@ func Run(dir string, opt Opciones, now time.Time, out, errw io.Writer) (int, err
 		for _, col := range b.Columns {
 			for _, c := range col.Cards {
 				tarjeta[c.Slug] = true
-				if col.ID == boardcmd.ColHecho && archivo.EsNombreDeTarea(c.Slug) {
-					alcance = append(alcance, c.Slug)
+				if col.ID != boardcmd.ColHecho || !archivo.EsNombreDeTarea(c.Slug) {
+					continue
 				}
+				// a task with a workspace is alive, also in Hecho: it is
+				// not sealed without naming it either (finding 576b14)
+				if existe(espacio(root, c.Slug)) {
+					fmt.Fprintf(errw, "hoom: %s tiene espacio de trabajo (.hoom/worktrees/%s): no se sella\n", c.Slug, c.Slug)
+					continue
+				}
+				alcance = append(alcance, c.Slug)
 			}
 		}
 		sort.Strings(alcance)
