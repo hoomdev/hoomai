@@ -143,21 +143,39 @@ func lcaNuevas(t *testing.T, antes, despues Timeline) []TimelineEntry {
 	return out
 }
 
-// CA-873: el borrado de un suelto que no esta archivado sigue dando su
-// entrada: la historia de despues trae una entrada que antes no estaba.
+// lcaBorroAprobacion es la entrada que hoy da el borrado de la aprobacion
+// suelta del spec (hallazgo d0bcab).
+const lcaBorroAprobacion = "se borro una aprobacion del spec"
+
+// CA-873: el borrado de un suelto que no esta archivado sigue entrando, como
+// hoy: borrar en un commit la aprobacion suelta del spec, sin archivarla, da
+// en la historia de despues una entrada nueva de aprobacion, `se borro una
+// aprobacion del spec`, que antes no estaba.
 func TestCA873_BorradoDeUnSueltoNoArchivadoSigueEntrando(t *testing.T) {
 	root, rels, h := lcaRaiz(t, time.Date(2026, 9, 25, 10, 0, 0, 0, time.UTC))
-	review := rels[len(rels)-1]
-	if !strings.HasPrefix(review, ".hoom/reviews/") {
-		t.Fatalf("fixture: el ultimo registro es una review: %s", review)
+	aprob := rels[0]
+	if !strings.HasPrefix(aprob, ".hoom/approvals/") {
+		t.Fatalf("fixture: el primer registro es la aprobacion: %s", aprob)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".hoom", "archivo")); err == nil {
+		t.Fatalf("fixture: no hay archivo de tarea: la aprobacion no esta archivada")
 	}
 	antes := hiTimeline(t, "CA-873", root)
-	lcaBorrar(t, root, review)
-	hiCommit(t, root, "borra una review suelta sin archivarla", h(8), hiHenry)
-	despues := hiTimeline(t, "CA-873", root)
-	if len(lcaNuevas(t, antes, despues)) == 0 {
-		t.Fatalf("CA-873: el borrado de un suelto que no esta archivado sigue dando su entrada:\nantes:\n%s\ndespues:\n%s", hiListado(antes), hiListado(despues))
+	for _, e := range hiDeKind(antes, KindAprobacion) {
+		if e.Plain == lcaBorroAprobacion {
+			t.Fatalf("fixture: antes del borrado no hay entrada %q:\n%s", lcaBorroAprobacion, hiListado(antes))
+		}
 	}
+	lcaBorrar(t, root, aprob)
+	hiCommit(t, root, "borra la aprobacion suelta sin archivarla", h(8), hiHenry)
+	despues := hiTimeline(t, "CA-873", root)
+	for _, e := range lcaNuevas(t, antes, despues) {
+		if e.Kind == KindAprobacion && e.Plain == lcaBorroAprobacion {
+			return
+		}
+	}
+	t.Fatalf("CA-873: el borrado de la aprobacion suelta que no esta archivada sigue dando su entrada %q:\nantes:\n%s\ndespues:\n%s",
+		lcaBorroAprobacion, hiListado(antes), hiListado(despues))
 }
 
 // CA-873 (hostil): un suelto cuya copia archivada tiene OTROS bytes no quedo
