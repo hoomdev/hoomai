@@ -1,0 +1,11 @@
+{
+  "id": "20261204T170241_a49839",
+  "created_at": "2026-12-04T17:02:41.058237Z",
+  "severity": "high",
+  "lens": "risk",
+  "file": "internal/sellado/sellado.go",
+  "description": "INTRODUCIDO. internal/sellado/sellado.go:581 (tambien 521 y 655-673): Sellar borra cada ruta sin volver a comprobar los bytes actuales ni coordinarse con quien los escribe. La fotografia lee los registros antes de calcular la huella; una escritura posterior a esa lectura y anterior al os.Remove desaparece y la prueba puede pasar, pues reviews/findings/verdicts no entran en la huella. Reproduccion con el binario compilado de la rama: repo temporal con una review foo commiteada y una aprobacion solo archivada; sincronizar una escritura nueva de la review durante el hash-object de la primera fotografia. archivar foo --si sale 0 y anuncia 1 registro sellado, elimina el suelto y conserva solo los bytes viejos de HEAD: los nuevos no quedan en ningun archivo. Script reproducible: /tmp/hoom-risk-44fa1899-repro.py, caso CONCURRENT_WRITE; fixture /tmp/hoom-risk-44fa1899-67lao4co/concurrent-write. Hace falta comprobar/proteger el registro que realmente se elimina y preservar las escrituras concurrentes, tambien al deshacer.",
+  "author": "reviewer@codex",
+  "fingerprint": "84764aa3ec406626",
+  "task": "lo-cerrado-se-archiva"
+}
