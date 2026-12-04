@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T165914_0f4078",
+  "as": "corregido",
+  "evidence": "TestHallazgo0f4078_ElSelladoNoCorreElFsmonitor reproducido por el orquestador: falla con el codigo anterior a la ronda (ce7b4ac) y pasa con 952e0bb (con el anterior queda colgado hasta el tope del test, 120 s). Arreglo 952e0bb: los git del sellado corren por gitx.SalidaConTope: acotados por gitx.TopeListado, en su grupo de procesos y con core.fsmonitor=false.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T17:45:11.944336Z"
+}
