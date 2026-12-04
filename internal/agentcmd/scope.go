@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/hoomdev/hoomai/internal/agents"
+	"github.com/hoomdev/hoomai/internal/archivo"
 	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
@@ -280,6 +281,10 @@ const (
 	detalleFuga       = "el rol escribio fuera de la cuarentena: el arbol real cambio durante el run ciego"
 )
 
+// detalleArchivada is the tampering of a loose file a run created at the
+// ruta of an archived record (Snapshot.Archivadas).
+const detalleArchivada = "la evidencia es append-only: este registro ya existia archivado en .hoom/archivo antes del run"
+
 // Evidence directories the universal rules protect.
 var evidenceDirs = []string{"verdicts", "findings", "approvals"}
 
@@ -367,8 +372,13 @@ type Snapshot struct {
 	// themselves), readable or not. hoom never creates one there, so the disk
 	// floor marks the ones a run created; nil in a hand-built photograph.
 	Directorios map[string]bool
-	Manifest    string        // hash of hoom.yaml ("" = unreadable)
-	Ratchet     *ratchet.File // nil = no baseline declared
+	// Archivadas: the rutas of the records the task files hold
+	// (lo-archivado-se-lee). They are evidence that exists: a loose file a
+	// run creates at one of them is tampering, since the loose copy would
+	// count over the archived one.
+	Archivadas map[string]bool
+	Manifest   string        // hash of hoom.yaml ("" = unreadable)
+	Ratchet    *ratchet.File // nil = no baseline declared
 	// Local (verify-en-el-entorno) is FotoLocal of the main checkout: the
 	// envelope of every role takes it before and after the run, since an
 	// ignored file never shows up in Touched and its template decides what
@@ -386,7 +396,10 @@ type Snapshot struct {
 // difference between them is what the role actually did. Its cost is linear
 // in the evidence, read whole to hash it.
 func Take(root, base string) Snapshot {
-	s := Snapshot{Touched: map[string]string{}, Evidence: map[string]bool{}, Huellas: map[string]string{}, Directorios: map[string]bool{}}
+	s := Snapshot{Touched: map[string]string{}, Evidence: map[string]bool{}, Huellas: map[string]string{}, Directorios: map[string]bool{}, Archivadas: map[string]bool{}}
+	for _, p := range archivo.Leer(root).Rutas() {
+		s.Archivadas[p] = true
+	}
 	// the disk first: it is read by descriptors and never blocks, while git
 	// reads every .gitignore, and one that is a FIFO would hang it before
 	// the floor was ever photographed (finding 5c5342)
@@ -987,6 +1000,10 @@ func pisoEnDisco(sc ScopeResult, arboles ...Fotos) ScopeResult {
 				nuevas[p] = noRegular(p, tipo)
 				continue
 			}
+			if f.Antes.Archivadas[p] {
+				nuevas[p] = detalleArchivada
+				continue
+			}
 			if conForma(p) {
 				continue
 			}
@@ -1213,6 +1230,9 @@ func universal(p string, before Snapshot, loosened []string) (Violation, bool) {
 		return Violation{Path: p, Rule: RuleTampering,
 			Detail: "el registro de review lo escribe hoom review, no un rol"}, true
 	case strings.HasPrefix(p, ".hoom/verdicts/"), strings.HasPrefix(p, ".hoom/findings/"):
+		if before.Archivadas[p] && !before.Evidence[p] {
+			return Violation{Path: p, Rule: RuleTampering, Detail: detalleArchivada}, true
+		}
 		if before.Evidence[p] {
 			return Violation{Path: p, Rule: RuleTampering,
 				Detail: "la evidencia es append-only: este artefacto ya existia antes del run"}, true

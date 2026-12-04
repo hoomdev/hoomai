@@ -12,9 +12,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -100,7 +102,12 @@ func approveSum(root, specPath, sum string) (rec Record, already bool, err error
 	if _, serr := os.Stat(target); serr == nil || archivado(root, name+".json") {
 		// the name is another spec's record: this one gets its own
 		h := sha256.Sum256([]byte(relSpec(root, specPath)))
-		target = filepath.Join(dir(root), name+"_"+hex.EncodeToString(h[:4])+".json")
+		alt := name + "_" + hex.EncodeToString(h[:4]) + ".json"
+		target = filepath.Join(dir(root), alt)
+		if archivado(root, alt) {
+			// archived, it exists as its loose file would: never over it
+			return Record{}, false, &fs.PathError{Op: "open", Path: target, Err: fs.ErrExist}
+		}
 	}
 	rec = Record{
 		Spec:       relSpec(root, specPath),
@@ -157,9 +164,14 @@ func statusSum(root, specPath, sum string) (string, *Record, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return "", nil, err
 	}
-	// the loose records, and after them the ones that only exist archived
-	// (lo-archivado-se-lee): an archived approval counts as a loose one
-	var contenidos [][]byte
+	// the loose records and the ones that only exist archived, in name order
+	// (lo-archivado-se-lee): an archived approval counts as a loose one, and
+	// sorts where its loose file would
+	type registro struct {
+		nombre string
+		raw    []byte
+	}
+	var regs []registro
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -168,19 +180,21 @@ func statusSum(root, specPath, sum string) (string, *Record, error) {
 		if rerr != nil {
 			continue
 		}
-		contenidos = append(contenidos, raw)
+		regs = append(regs, registro{e.Name(), raw})
 	}
 	for _, e := range archivo.SoloArchivados(root, "approvals", maxRecord) {
 		if e.Err == nil {
-			contenidos = append(contenidos, e.Contenido)
+			regs = append(regs, registro{e.Nombre, e.Contenido})
 		}
 	}
-	if len(contenidos) == 0 {
+	if len(regs) == 0 {
 		return StatusNotApproved, nil, nil
 	}
+	sort.SliceStable(regs, func(i, j int) bool { return regs[i].nombre < regs[j].nombre })
 	spec := relSpec(root, specPath)
 	var newest *Record
-	for _, raw := range contenidos {
+	for _, r := range regs {
+		raw := r.raw
 		var rec Record
 		// a record names its spec as it was given: `./.hoom/specs/x.md` is
 		// .hoom/specs/x.md (finding 7bd189)

@@ -242,6 +242,9 @@ func (h *history) gitEntries() (err error) {
 	for p := range reviews {
 		specs = append(specs, p)
 	}
+	// the task files too: a commit that moves a record to one lists both,
+	// and only that deletion is no entry (movidoAlArchivo)
+	specs = append(specs, ".hoom/"+archivo.Dir)
 	itemPath := ".hoom/items/" + s + ".yaml"
 	sameTree := filepath.Clean(h.dir) == filepath.Clean(h.root)
 	if sameTree {
@@ -305,7 +308,7 @@ func (h *history) fileEntries(c gitCommit, prefix string, kindOf func(string) st
 	}
 	for _, f := range c.files {
 		kind := kindOf(f.path)
-		if kind == "" || h.movidoAlArchivo(f) {
+		if kind == "" || h.movidoAlArchivo(c, f) {
 			continue
 		}
 		d := &entryData{letter: f.letter}
@@ -479,15 +482,25 @@ func (h *history) taskCommits() error {
 	return nil
 }
 
-// movidoAlArchivo says whether f is the deletion of a record that a task
-// file of the evidence tree holds: the record was moved, not deleted, and
-// the commit that moves it adds or removes no entry (lo-archivado-se-lee).
-func (h *history) movidoAlArchivo(f gitFile) bool {
+// movidoAlArchivo says whether f is, in the commit c, the deletion of a
+// record that a task file c also touches holds: the record was moved, not
+// deleted, and the commit that moves it adds or removes no entry
+// (lo-archivado-se-lee). The deletion of an earlier commit is still one.
+func (h *history) movidoAlArchivo(c gitCommit, f gitFile) bool {
 	if f.letter != "D" || h.archivados == nil {
 		return false
 	}
-	carpeta, nombre, ok := archivo.RutaValida(f.path)
-	return ok && h.archivados.Tiene(carpeta, nombre)
+	for _, g := range c.files {
+		if !archivo.EsDeArchivo(g.path) {
+			continue
+		}
+		for _, u := range h.archivados.DeArchivo(g.path) {
+			if u.Ruta == f.path {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sellado says whether the commit c only moves records to task files: it

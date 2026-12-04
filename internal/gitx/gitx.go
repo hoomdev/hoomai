@@ -325,9 +325,18 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 		break
 	}
 	for _, e := range archivo.SoloArchivados(dir, "approvals", 256<<20) {
-		if e.Err == nil {
-			entries[prefix+".hoom/approvals/"+e.Nombre] = "g:" + blobGit(e.Contenido, sha256Git)
+		if e.Err != nil {
+			continue
 		}
+		p := prefix + ".hoom/approvals/" + e.Nombre
+		id, err := blobComoEn(rn, top, p, e.Contenido)
+		if errors.Is(err, errSinRespuesta) {
+			return "", err
+		}
+		if err != nil || id == "" {
+			id = blobGit(e.Contenido, sha256Git)
+		}
+		entries[p] = "g:" + id
 	}
 	paths := make([]string, 0, len(entries))
 	for p := range entries {
@@ -340,6 +349,27 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 		io.WriteString(h, p+"\n"+entries[p]+"\n")
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// blobComoEn is the id git hash-object gives content as if it were the file
+// p of the repository top (--path): the same attributes and filters (eol,
+// text, a clean filter) the loose file would go through, so an archived
+// record has the identity its loose file had. One git per record: only the
+// approvals that exist archived alone go through it.
+func blobComoEn(rn func(args ...string) (string, error), top, p string, content []byte) (string, error) {
+	f, err := os.CreateTemp("", "hoom-registro-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(content)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", err
+	}
+	return rn("-C", top, "hash-object", "--path="+p, "--", f.Name())
 }
 
 // blobGit is the id git's blob hasher gives content (git hash-object): the

@@ -221,6 +221,25 @@ func RutaMostrada(p string) string {
 	return p
 }
 
+// Fisicas are the files that paths, as Mostrar shows them, live in, without
+// repeats and in their first order: the task file of
+// `<archivo>:<linea> (<ruta>)`, p itself for anything else. What git can
+// add or commit is a file, never the reference shown.
+func Fisicas(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	visto := map[string]bool{}
+	for _, p := range paths {
+		if m := formaRe.FindStringSubmatch(p); m != nil {
+			p = m[1][:strings.LastIndex(m[1], ":")]
+		}
+		if !visto[p] {
+			visto[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // parsearLinea reads one line: a JSON object with exactly the keys ruta,
 // sha256 and texto, the three of them strings, and a ruta that is a .json
 // directly inside one of the four Carpetas.
@@ -276,6 +295,18 @@ func (a *Archivados) Nombres(carpeta string) []string {
 		out = append(out, n)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// Rutas are the rutas (.hoom/<carpeta>/<nombre>) of every record some task
+// file holds, damaged ones included.
+func (a *Archivados) Rutas() []string {
+	var out []string
+	for _, c := range Carpetas {
+		for _, n := range a.Nombres(c) {
+			out = append(out, ".hoom/"+c+"/"+n)
+		}
+	}
 	return out
 }
 
