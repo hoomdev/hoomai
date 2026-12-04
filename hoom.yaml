@@ -7,9 +7,12 @@ policy: strict
 gates:
   test:
     # cmd completo con -race para verify --full y cierre; diff_cmd sin -race
-    # para iterar rapido en sobres intermedios.
+    # para iterar rapido en sobres intermedios. Los dos con 20m: en la Mac de
+    # desarrollo internal/reviewcmd solo ya tarda ~15 min sin -race (917 s en
+    # main el 2026-12-03) y con 10m el gate de una tarea que lo toca no podia
+    # salir verde.
     cmd: "go test -race -timeout 20m ./..."
-    diff_cmd: "go test -timeout 10m {packages}"
+    diff_cmd: "go test -timeout 20m {packages}"
   mutation:
     required: false
     cmd: ""
