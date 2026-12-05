@@ -1,9 +1,0 @@
-{
-  "finding_id": "20261204T024444_976f05",
-  "as": "refutado",
-  "evidence": "Fuera del contrato del spec. El spec define registro danado SOLO como linea con ruta valida y sha256 que no es el de su texto (.hoom/specs/lo-archivado-se-lee.md:54; casos limite: texto sobre el tope); solo para esos exige nombrar \u003carchivo\u003e:\u003clinea\u003e (:50). Un registro con sha256 correcto y texto ilegible es un ilegible archivado fiel (P1, :95: 'un ilegible tambien se archiva', 'cada lector usa su parser de siempre') y se lee como el suelto: CA-838 (:76) exige salida identica y solo ADMITE (no exige) rutas distintas; las rutas \u003carchivo\u003e:\u003clinea\u003e (\u003cruta\u003e) se exigen en tres lugares (:45: detalle de tarjeta, intento 2 del piloto, linea de review), no en los avisos de finding list/check/report. Reproduccion con el binario de HEAD c48ca2e en repo temporal: hallazgo suelto con texto '{' vs el mismo texto archivado en .hoom/archivo/2026/prueba.jsonl con sha256 correcto: 'hoom finding list --json' da stdout, stderr y exit (0) IDENTICOS (cmp), aviso 'hallazgo ilegible 20261201T000000_a1b2c3.json: JSON ilegible o sin id' en ambos. Control con sha256 incorrecto (el danado del contrato): el aviso SI nombra el origen: 'hallazgo ilegible 20261201T000000_a1b2c3.json: .hoom/archivo/2026/prueba.jsonl:1: el sha256 no es el de su texto' (archivo.go:189, Resolver :313-314). Los parsers citados (finding.go:371,387,403; verdict.go:310; ultimo.go:111; record.go:188) solo ven texto ilegible con sha256 correcto, que el spec no llama danado. Si se quiere localizar tambien ese caso, es una enmienda del spec, no un defecto de esta implementacion.",
-  "author": "refutador@claude (run 20261204T024541_15e508)",
-  "resolved_at": "2026-12-04T02:49:36.708676Z",
-  "role": "refutador",
-  "run": "20261204T024541_15e508"
-}

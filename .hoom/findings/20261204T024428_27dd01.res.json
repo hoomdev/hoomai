@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T024428_27dd01",
-  "as": "corregido",
-  "evidence": "Corregido en 3966552 (writer, ronda 1): statusSum recorre sueltas y archivadas juntas en orden por nombre. Reproducido por el orquestador: TestHallazgo_27dd01 falla en 41ee825 (cuenta Second al archivar a.json) y pasa en 3966552.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-04T03:40:44.43927Z"
-}

@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261203T144543_6c1cd4",
-  "as": "corregido",
-  "evidence": "Corregido en 0f0b5bc (writer, run 20261203T145305_0a476c). internal/gccmd/gccmd.go: corteDe calcula el corte sin desbordar: un --dias mayor que maxDiasDuracion (MaxInt64 / 24h) da el tiempo cero, antes del cual ningun run termino, asi que nada vence y el corte nunca cae en el futuro. Regresion: internal/gccmd/gccmd_test.go TestHallazgo_0584f8_DiasEnormeNoBorraLoReciente (pasa). Reproduccion del orquestador fuera de la corrida: proyecto temporal con dos metas status=done (ended_at hace 1 h y manana) y sus .jsonl; con el binario de 2e843a2, gc --borrar --dias 106752 borra las dos narraciones y sale 0; con el de 0f0b5bc no borra ninguna (total: 0 para borrar), igual con --dias 9223372036854775807. Veredicto de la correccion 2026-12-03T14-56-19Z_47265f1d: todos los gates en verde salvo findings_open (este hallazgo).",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-03T14:58:10.918636Z"
-}

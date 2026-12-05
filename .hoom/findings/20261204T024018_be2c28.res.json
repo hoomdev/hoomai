@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T024018_be2c28",
-  "as": "corregido",
-  "evidence": "Requisito de la spec lo-cerrado-se-archiva (Deuda que se paga), corregido: la ruta \u003carchivo\u003e:\u003clinea\u003e (\u003cruta\u003e) de un registro de otro arbol se arma en una sola funcion, archivo.EnDir; internal/boardcmd/detail.go y doctor.go la usan y el armado de gather.go ya no existe (git diff 37e6c04 820fbcc). Sin test: hallazgo de mantenibilidad sin fallo funcional.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-05T04:21:47.619573Z"
-}

@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T024025_55766b",
-  "as": "corregido",
-  "evidence": "Requisito de la spec lo-cerrado-se-archiva (Deuda que se paga), corregido: internal/boardcmd ya no declara la linea {ruta, sha256, texto} del archivo de tarea (en 37e6c04 estaba en gather.go:893-895; en 820fbcc no queda ninguna en boardcmd): se lee y escribe solo en internal/archivo. Sin test: hallazgo de duplicacion sin fallo funcional.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-05T04:21:47.627095Z"
-}
