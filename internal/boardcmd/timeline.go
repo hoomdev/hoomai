@@ -1,17 +1,20 @@
 package boardcmd
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -307,10 +310,26 @@ func (h *history) fileEntries(c gitCommit, prefix string, kindOf func(string) st
 	if prefix == "" && filepath.Clean(h.dir) != filepath.Clean(h.root) {
 		gitDir = h.root
 	}
+	var antesDe map[string][]byte
+	var antesLeido bool
 	for _, f := range c.files {
 		kind := kindOf(f.path)
-		if kind == "" || h.movidoAlArchivo(c, f) {
+		if kind == "" {
 			continue
+		}
+		if f.letter == "D" && esRegistro(f.path) {
+			if textos := h.archivadosEn(c.sha)[f.path]; len(textos) > 0 {
+				if !antesLeido {
+					antesLeido = true
+					antesDe = h.borradosAntes(c, kindOf)
+				}
+				if antes, ok := antesDe[f.path]; ok {
+					sum := sha256.Sum256(antes)
+					if textos[hex.EncodeToString(sum[:])] {
+						continue
+					}
+				}
+			}
 		}
 		d := &entryData{letter: f.letter}
 		e := TimelineEntry{At: c.at, Source: SourceGit, Kind: kind, Who: c.who, Ref: c.sha,
@@ -483,32 +502,42 @@ func (h *history) taskCommits() error {
 	return nil
 }
 
-// movidoAlArchivo says whether f is, in the commit c, the deletion of a
-// loose record that the tree of that same commit holds archived with the
-// same bytes, in any task file: the record was moved, not deleted, and its
-// deletion is no entry, wherever the task file is today and whether or not
-// c touched it (lo-cerrado-se-archiva, finding d0bcab). The deletion of a
-// loose file that was not archived, or archived with other bytes, is still
-// one.
-func (h *history) movidoAlArchivo(c gitCommit, f gitFile) bool {
-	if f.letter != "D" || !esRegistro(f.path) {
-		return false
+// borradosAntes reads in one git cat-file --batch the pre-commit bytes
+// (c.sha^:<path>) of every deleted loose record of commit c that its tree
+// holds archived (lo-archivado-se-lee-una-vez, finding d0bcab).
+func (h *history) borradosAntes(c gitCommit, kindOf func(string) string) map[string][]byte {
+	arch := h.archivadosEn(c.sha)
+	var rutas []string
+	var pedir []string
+	visto := map[string]bool{}
+	for _, f := range c.files {
+		if f.letter != "D" || kindOf(f.path) == "" || !esRegistro(f.path) || visto[f.path] {
+			continue
+		}
+		if len(arch[f.path]) == 0 || strings.ContainsAny(f.path, "\n\r") {
+			continue
+		}
+		visto[f.path] = true
+		rutas = append(rutas, f.path)
+		pedir = append(pedir, c.sha+"^:"+f.path)
 	}
-	textos := h.archivadosEn(c.sha)[f.path]
-	if len(textos) == 0 {
-		return false
-	}
-	antes, err := blob(h.dir, c.sha+"^", f.path)
+	blobs, err := catFileBatch(h.dir, pedir, 256<<20)
 	if err != nil {
-		return false
+		return nil
 	}
-	sum := sha256.Sum256(antes)
-	return textos[hex.EncodeToString(sum[:])]
+	out := make(map[string][]byte, len(rutas))
+	for _, r := range rutas {
+		if b, ok := blobs[c.sha+"^:"+r]; ok {
+			out[r] = b
+		}
+	}
+	return out
 }
 
-// archivadosEn are the records the task files of the tree of the commit
-// sha hold, by ruta: the sha256 of each texto, healthy lines only. Read
-// once per commit; a git that fails holds none.
+// archivadosEn are the records the regular task files (100644/100755) of the
+// tree of commit sha hold, by ruta: the sha256 of each texto, healthy lines
+// only. Read once per commit in a single git cat-file --batch; a git that
+// fails holds none.
 func (h *history) archivadosEn(sha string) map[string]map[string]bool {
 	if m, ok := h.archivoEn[sha]; ok {
 		return m
@@ -519,20 +548,28 @@ func (h *history) archivadosEn(sha string) map[string]map[string]bool {
 	if err != nil {
 		return m
 	}
+	var oids []string
 	for _, e := range strings.Split(out, "\x00") {
 		meta, p, ok := strings.Cut(e, "\t")
 		campos := strings.Fields(meta)
-		if !ok || len(campos) != 3 || campos[1] != "blob" {
+		// only a regular file, as archivo.Leer reads it: a symbolic link
+		// (120000) holds its target, not a task file (finding 7437e8)
+		if !ok || len(campos) != 3 || campos[1] != "blob" || (campos[0] != "100644" && campos[0] != "100755") {
 			continue
 		}
 		partes := strings.Split(strings.TrimPrefix(p, ".hoom/"+archivo.Dir+"/"), "/")
 		if len(partes) != 2 || !archivo.EsArchivoDeTarea(partes[0], partes[1]) {
 			continue
 		}
-		cmd := exec.Command("git", "cat-file", "blob", campos[2])
-		cmd.Dir = h.dir
-		raw, err := cmd.Output()
-		if err != nil {
+		oids = append(oids, campos[2])
+	}
+	blobs, err := catFileBatch(h.dir, oids, archivo.MaxArchivo)
+	if err != nil {
+		return m
+	}
+	for _, oid := range oids {
+		raw, ok := blobs[oid]
+		if !ok {
 			continue
 		}
 		regs, _ := archivo.LeerLineas(raw)
@@ -548,6 +585,56 @@ func (h *history) archivadosEn(sha string) map[string]map[string]bool {
 		}
 	}
 	return m
+}
+
+// catFileBatch reads the blobs of pedir in one git cat-file --batch call;
+// missing, non-blob, or oversized objects are skipped.
+func catFileBatch(dir string, pedir []string, max int64) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	if len(pedir) == 0 {
+		return out, nil
+	}
+	var in bytes.Buffer
+	for _, p := range pedir {
+		in.WriteString(p + "\n")
+	}
+	raw, err := gitx.SalidaConTope(dir, gitx.TopeListado, &in, "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	br := bufio.NewReader(bytes.NewReader(raw))
+	for _, p := range pedir {
+		cab, err := br.ReadString('\n')
+		if err != nil {
+			return nil, fmt.Errorf("git cat-file --batch: %v", err)
+		}
+		linea := strings.TrimRight(cab, "\r\n")
+		if strings.HasSuffix(linea, " missing") || strings.HasSuffix(linea, " ambiguous") {
+			continue
+		}
+		campos := strings.Fields(linea)
+		if len(campos) != 3 {
+			continue
+		}
+		n, err := strconv.ParseInt(campos[2], 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("git cat-file --batch: tamano %q de %s", campos[2], p)
+		}
+		if n > max {
+			if _, err := io.CopyN(io.Discard, br, n+1); err != nil {
+				return nil, fmt.Errorf("git cat-file --batch: %v", err)
+			}
+			continue
+		}
+		buf := make([]byte, n+1)
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return nil, fmt.Errorf("git cat-file --batch: %v", err)
+		}
+		if campos[1] == "blob" {
+			out[p] = buf[:n]
+		}
+	}
+	return out, nil
 }
 
 // sellado says whether the commit c only moves records to task files: it
@@ -979,9 +1066,19 @@ func testTokens(dir, rng string) (cites map[string][]string, truncated bool, err
 
 // blob is a file's bytes at a commit, exactly as git stores them.
 func blob(dir, sha, p string) ([]byte, error) {
-	cmd := exec.Command("git", "cat-file", "blob", sha+":"+p)
-	cmd.Dir = dir
-	return cmd.Output()
+	if strings.ContainsAny(p, "\n\r") {
+		return nil, fmt.Errorf("ruta invalida %q", p)
+	}
+	spec := sha + ":" + p
+	blobs, err := catFileBatch(dir, []string{spec}, 256<<20)
+	if err != nil {
+		return nil, err
+	}
+	raw, ok := blobs[spec]
+	if !ok {
+		return nil, fmt.Errorf("objeto %s no encontrado", spec)
+	}
+	return raw, nil
 }
 
 // --- small helpers ---

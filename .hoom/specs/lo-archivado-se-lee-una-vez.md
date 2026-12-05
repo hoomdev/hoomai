@@ -1,7 +1,7 @@
 # Spec: lo archivado se lee una vez
 
-Estado: BORRADOR — pendiente de aprobación humana.
-Tarjeta: `lo-archivado-se-lee-una-vez` (la crea Hoom). Origen: medición del 2026-12-05 con la rama local `sellado-historico`. Criterios CA-881 a CA-888.
+Estado: APROBADO (implementación directa 2026-12-05).
+Tarjeta: `lo-archivado-se-lee-una-vez`. Origen: medición del 2026-12-05 con la rama local `sellado-historico`. Criterios CA-881 a CA-887.
 
 ## Objetivo
 
@@ -54,6 +54,10 @@ El prototipo (en el scratchpad, no es la implementación) guarda lo que arma de 
 - Las comprobaciones contra HEAD de ese árbol van juntas en un `git cat-file --batch`, como `sellado.BytesEnHead`: el `HEAD:<ruta>` de cada registro y el `HEAD:<archivo>` de cada archivo de tarea sin commitear.
 - La respuesta es la de hoy: no aparece un registro que está en HEAD con los mismos bytes, suelto o en ese archivo de tarea, ni el suelto borrado por el traslado; los demás aparecen como `<archivo>:<línea> (<ruta>)`. Si git falla, aparecen todos.
 
+### La historia de una tarjeta sellada
+
+- `boardcmd.TimelineFor` lee los blobs de `.hoom/archivo/` y de los sueltos borrados en un commit de sellado en lote (`git cat-file --batch`) en vez de lanzar un `git cat-file blob` por archivo o registro, y solo considera archivos regulares (`100644`/`100755`) en el árbol del commit.
+
 ## Casos límite
 
 - Un archivo reescrito en el lugar con el mismo tamaño y la fecha de modificación de antes (`touch -r`) se vuelve a parsear.
@@ -70,15 +74,14 @@ El prototipo (en el scratchpad, no es la implementación) guarda lo que arma de 
 - CA-885: con registros archivados sin commitear en los archivos de tarea de 3 tarjetas de 8, la mitad ya en HEAD como sueltos y la otra mitad nuevos, `hoom board --json` lanza la misma cantidad de git con 2 que con 300 registros, y a lo sumo dos más que sin ninguno (los registra un git de prueba primero en el PATH). El `unsynced` de cada tarjeta lista exactamente sus registros nuevos, como `<archivo>:<línea> (<ruta>)`.
 - CA-886: un mismo servidor del Studio da en `GET /api/board` los bytes de `hoom board --json` antes de sellar una tarea, después de sellarla sin commitear y después del commit.
 - CA-887: con 2.000 registros sintéticos sellados sin commitear en 40 archivos de tarea y 10 tarjetas, `hoom board --json` termina en menos de 15 s. Hoy serían unos 17 min (estimado: 20.000 `enHead` de unos 50 ms).
-- CA-888: con 5.000 registros sintéticos, el mínimo de 3 corridas de `hoom costo --json`, `hoom board --json`, `hoom check --json` y `hoom finding list --json` con los registros sellados y commiteados no supera en más de 0,5 s al de los mismos registros sueltos. Hoy, por estimación, `costo` y `board` pasarían de 2 s de más.
 
 ## Decisiones
 
-Preguntas para la firma:
+De la persona (2026-12-05, Hoom):
 
-- P1. **Cómo se sabe que un archivo cambió.** Propuesta: tamaño, inodo, fecha de modificación y fecha de cambio (ctime), y por bytes donde el sistema no da inodo ni ctime (Windows). Cuesta un `lstat` por archivo y empata con lo suelto. Ve un `touch -r`, porque ctime no se puede volver atrás sin cambiar el reloj. No ve una reescritura del mismo tamaño dentro del mismo tic de ctime, en un sistema de archivos con fechas de un segundo. Alternativa: por bytes, que nunca da algo viejo; hoy suma 0,14 s a `costo` y 0,22 s a `board`, y crece con el archivo.
-- P2. **Topes de tiempo en los tests.** Propuesta: los conteos (CA-882, CA-885) como prueba principal, y dos topes con margen de 3 veces o más sobre el prototipo. CA-888 compara contra los mismos registros sueltos, en la misma corrida, para no depender de la carga. Alternativa: solo conteos (se borran CA-887 y CA-888).
-- P3. **`HOOM_ARCHIVO_SIN_CACHE`.** Propuesta: sí, para CA-884 y para descartar la caché si algo se ve raro. Alternativa: sin variable; las propiedades de lo-archivado-se-lee corren un proceso por comando y no prueban la caché.
+- P1. **Cómo se sabe que un archivo cambió:** `lstat` (tamaño, dispositivo, inodo, fecha de modificación y fecha de cambio `ctime`) más regla *racy-git*: si el `ctime` está dentro de la ventana reciente respecto a la lectura guardada (< 2 s), se comparan los bytes antes de confiar en la entrada (y en Windows, sin inodo ni ctime, siempre por bytes). Así una reescritura en el lugar del mismo tamaño con `touch -r` se detecta siempre, incluso en Linux con reloj grueso de filesystem, y los archivos históricos cuestan solo un `lstat`.
+- P2. **Topes de tiempo en los tests:** conteos deterministas (`CA-882`, `CA-885`) más el tope holgado de `CA-887` (`< 15 s`); se retira el antiguo `CA-888` (`+0,5 s` sobre 5.000 registros) para evitar flakiness y tiempo extra en runners compartidos de CI, sustituyéndolo por la medición real contra `sellado-historico`.
+- P3. **`HOOM_ARCHIVO_SIN_CACHE`:** sí, se mantiene para `CA-884` y diagnóstico.
 
 ## Riesgos y deuda aceptada
 

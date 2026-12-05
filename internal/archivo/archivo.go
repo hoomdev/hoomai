@@ -100,57 +100,111 @@ type Archivados struct {
 // ruta it would have loose.
 type Ubicado struct{ Ref, Ruta string }
 
-// Leer reads every task file of root once. A project without .hoom/archivo/
+// Leer reads every task file of root once per process, reusing the cached
+// parse of files that did not change since the previous reading (or reparsing
+// everything when HOOM_ARCHIVO_SIN_CACHE=1). A project without .hoom/archivo/
 // has none and no error; what is there and cannot be read, or is not what a
 // task file is (a symlink, a FIFO, a year that is not a directory), is in
 // Ilegibles. It never fails: what it cannot read it says.
 func Leer(root string) *Archivados {
-	a := &Archivados{porCarpeta: map[string]map[string][]registro{}, porArchivo: map[string][]Ubicado{}}
+	clave := claveRaiz(root)
+	sinCache := os.Getenv("HOOM_ARCHIVO_SIN_CACHE") == "1"
+
+	var prev *cacheRaiz
+	if !sinCache {
+		cache.mu.Lock()
+		prev = cache.raices[clave]
+		cache.mu.Unlock()
+	}
+
+	st := &estadoLectura{
+		sinCache:     sinCache,
+		prev:         prev,
+		archivos:     map[string]*archivoParseado{},
+		reutilizable: !sinCache && prev != nil,
+	}
+
 	r, err := hoomfs.AbrirRuta(root, ".hoom", Dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return a
-	}
 	base := ".hoom/" + Dir
-	if err != nil {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", base, err))
-		return a
-	}
-	defer r.Close()
-	anios, err := hoomfs.ListarEn(r)
-	if err != nil {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", base, err))
-		return a
-	}
-	sort.Slice(anios, func(i, j int) bool { return anios[i].Name() < anios[j].Name() })
-	for _, e := range anios {
-		if !anioRe.MatchString(e.Name()) {
-			continue
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if !sinCache {
+			cache.mu.Lock()
+			delete(cache.raices, clave)
+			cache.mu.Unlock()
 		}
-		a.leerAnio(r, e.Name(), base+"/"+e.Name())
+		return &Archivados{porCarpeta: map[string]map[string][]registro{}, porArchivo: map[string][]Ubicado{}}
+	case err != nil:
+		st.agregarIlegible(fmt.Sprintf("archivo ilegible %s: %v", base, err))
+		st.reutilizable = false
+	default:
+		defer r.Close()
+		anios, lerr := hoomfs.ListarEn(r)
+		if lerr != nil {
+			st.agregarIlegible(fmt.Sprintf("archivo ilegible %s: %v", base, lerr))
+			st.reutilizable = false
+		} else {
+			sort.Slice(anios, func(i, j int) bool { return anios[i].Name() < anios[j].Name() })
+			for _, e := range anios {
+				if !anioRe.MatchString(e.Name()) {
+					continue
+				}
+				leerAnio(st, r, e.Name(), base+"/"+e.Name())
+			}
+		}
 	}
-	return a
+
+	var idx *indiceRaiz
+	if puedeReutilizar(st) {
+		idx = prev.indice
+	} else {
+		idx = construirIndice(st.orden, st.archivos, st.ilegibles)
+	}
+
+	cache.mu.Lock()
+	if st.parseados > 0 {
+		cache.parseados[clave] += st.parseados
+	}
+	if !sinCache {
+		if len(st.archivos) == 0 && len(st.ilegibles) == 0 {
+			delete(cache.raices, clave)
+		} else {
+			cache.raices[clave] = &cacheRaiz{
+				archivos: st.archivos,
+				orden:    st.orden,
+				indice:   idx,
+			}
+		}
+	}
+	cache.mu.Unlock()
+
+	return archivadosDesdeIndice(idx)
 }
 
 // leerAnio reads the task files of the year directory anio of r.
-func (a *Archivados) leerAnio(r *os.Root, anio, rel string) {
+func leerAnio(st *estadoLectura, r *os.Root, anio, rel string) {
 	fi, err := r.Lstat(anio)
 	if err != nil {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", rel, err))
+		st.agregarIlegible(fmt.Sprintf("archivo ilegible %s: %v", rel, err))
+		st.reutilizable = false
 		return
 	}
 	if !fi.IsDir() {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: no es un directorio (%s)", rel, fi.Mode().Type()))
+		st.agregarIlegible(fmt.Sprintf("archivo ilegible %s: no es un directorio (%s)", rel, fi.Mode().Type()))
+		st.reutilizable = false
 		return
 	}
 	sub, err := hoomfs.AbrirDirEn(r, anio, fi)
 	if err != nil {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", rel, err))
+		st.agregarIlegible(fmt.Sprintf("archivo ilegible %s: %v", rel, err))
+		st.reutilizable = false
 		return
 	}
 	defer sub.Close()
 	es, err := hoomfs.ListarEn(sub)
 	if err != nil {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", rel, err))
+		st.agregarIlegible(fmt.Sprintf("archivo ilegible %s: %v", rel, err))
+		st.reutilizable = false
 		return
 	}
 	sort.Slice(es, func(i, j int) bool { return es[i].Name() < es[j].Name() })
@@ -159,36 +213,7 @@ func (a *Archivados) leerAnio(r *os.Root, anio, rel string) {
 			continue
 		}
 		frel := rel + "/" + e.Name()
-		raw, err := hoomfs.LeerRegularEn(sub, e.Name(), MaxArchivo)
-		if err != nil {
-			a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", frel, err))
-			continue
-		}
-		a.leerLineas(frel, raw)
-	}
-}
-
-// leerLineas parses the lines of the task file rel (LeerLineas): every line
-// that is no record of a valid ruta is in Ilegibles.
-func (a *Archivados) leerLineas(rel string, raw []byte) {
-	regs, ilegibles := LeerLineas(raw)
-	for _, n := range ilegibles {
-		a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s:%d", rel, n))
-	}
-	for _, l := range regs {
-		ref := fmt.Sprintf("%s:%d", rel, l.Num)
-		carpeta, nombre, _ := RutaValida(l.Ruta)
-		reg := registro{ref: ref, texto: l.Texto}
-		if !l.Sano {
-			reg.err = fmt.Errorf("%s: el sha256 no es el de su texto", ref)
-		}
-		m := a.porCarpeta[carpeta]
-		if m == nil {
-			m = map[string][]registro{}
-			a.porCarpeta[carpeta] = m
-		}
-		m[nombre] = append(m[nombre], reg)
-		a.porArchivo[rel] = append(a.porArchivo[rel], Ubicado{Ref: ref, Ruta: l.Ruta})
+		st.leerArchivo(sub, e.Name(), frel)
 	}
 }
 
@@ -424,7 +449,7 @@ func (a *Archivados) Resolver(carpeta, nombre string, suelto *hoomfs.Entrada, ma
 			return e, nil
 		}
 	}
-	e.Contenido = regs[0].texto
+	e.Contenido = append([]byte(nil), regs[0].texto...)
 	return e, nil
 }
 
