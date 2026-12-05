@@ -1,0 +1,46 @@
+{
+  "id": "20261205T035451_9efddf",
+  "created_at": "2026-12-05T03:54:51.175674Z",
+  "task": "lo-cerrado-se-archiva",
+  "spec": ".hoom/specs/lo-cerrado-se-archiva.md",
+  "fingerprint": "60cd3532269df34c",
+  "verdict_id": "2026-12-05T03-53-56Z_c225b369",
+  "verdict": "green",
+  "lenses": [
+    "risk"
+  ],
+  "provider": "codex",
+  "writer": "claude",
+  "cross": "cruzada",
+  "writers_declared": [],
+  "findings": [],
+  "model": "gpt-6.1-sol",
+  "nivel": "medio",
+  "effort": "high",
+  "isolated": true,
+  "evidence_bytes": 15089,
+  "evidence_sha256": "8e1bf447bc99517d5d126a082f6a8871850e4dd8ac43bf0b19dba085cd8691be",
+  "usage": [
+    {
+      "lens": "risk",
+      "input_tokens": 159525,
+      "cached_input_tokens": 132480,
+      "output_tokens": 931,
+      "turns": 1
+    }
+  ],
+  "runs": [
+    {
+      "lens": "risk",
+      "run": "20261205T035418_9acd16"
+    }
+  ],
+  "desde": "de6a399651812c46128ba56fefba992a0552f14c",
+  "hasta": "597386eb5026e39210e036a590fc16ce287a6b88",
+  "cobertura": "delta",
+  "desde_review": "20261204T180703_b3bfe7",
+  "base": "main",
+  "riesgo": "alto",
+  "riesgo_motivo": "declarado alto",
+  "lentes_motivo": "riesgo alto: las 4 lentes (sobre el rango); delta acotada a lentes con bloqueantes"
+}
