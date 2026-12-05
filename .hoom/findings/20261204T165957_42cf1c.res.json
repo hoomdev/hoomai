@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T165957_42cf1c",
-  "as": "corregido",
-  "evidence": "TestHallazgo42cf1c_GuardarElBorradoDeUnoArchivadoEnOtroArchivo y TestHallazgo42cf1c_NoGuardaElBorradoDeOtraTarea reproducido por el orquestador: falla con el codigo anterior a la ronda (ce7b4ac) y pasa con 952e0bb. Arreglo 952e0bb: guardar commitea tambien el borrado de un suelto de la tarjeta que un archivo de tarea de HEAD ya tiene con los mismos bytes, con cualquier nombre, y no el de otra tarjeta (internal/itemcmd/traslado.go).",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-04T17:45:11.930007Z"
-}

@@ -1,9 +1,0 @@
-{
-  "finding_id": "20261204T165904_4e2096",
-  "as": "refutado",
-  "evidence": "Fuera del modelo, citable: la carrera exige que un proceso AJENO a hoom reescriba en su lugar un registro append-only ya commiteado entre la lectura y el os.Remove. Ningun escritor de hoom reescribe un registro existente: reviews con hoomfs.PublicarNuevo (internal/reviewcmd/record.go:155; hoomfs.go:500-512 \"one operation that never replaces\"), veredictos en archivo nuevo \u003ctimestamp\u003e_\u003chash\u003e (internal/verdict/verdict.go:247-249), hallazgos con id nuevo (finding.go:183,201), resolucion solo si no hay otra (finding.go:248-271, \"The binary never rewrites append-only evidence\") y subida con O_EXCL (subida.go:121). Un archivo NUEVO concurrente no se toca: Sellar solo borra las rutas de t.Sellables (sellado.go:580). Decisiones de Henry: 2026-10-27 carreras con procesos que operan en medio de hoom fuera del modelo (anti-loop), 2026-11-08 una copia distinta de un registro append-only solo sale de editar a mano y queda fuera del modelo, y no-goals de la spec evidencia-en-disco (.hoom/specs/evidencia-en-disco.md:54-56: proteger la evidencia de una persona con acceso al repo / procesos que escriben despues de la foto). Lo que se archiva son los bytes de HEAD, como pide el contrato (spec linea 30). Lo barato que si vale: volver a comparar los bytes actuales con r.Texto justo antes del os.Remove (achica la ventana), sugerido al Orquestador; no bloquea.",
-  "author": "refutador@claude (run 20261204T170421_7e9ab8)",
-  "resolved_at": "2026-12-04T17:07:46.603826Z",
-  "role": "refutador",
-  "run": "20261204T170421_7e9ab8"
-}
