@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T170241_4f3f50",
-  "as": "corregido",
-  "evidence": "TestHallazgo4f3f50_LineaNuevaConElTextoDeOtraTarea reproducido por el orquestador: falla con el codigo anterior a la ronda (ce7b4ac) y pasa con 952e0bb. Arreglo 952e0bb: la linea nueva del archivo de tarea se atribuye por su propio texto, no por la copia que gana en la union (internal/itemcmd/traslado.go).",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-04T17:45:11.937165Z"
-}

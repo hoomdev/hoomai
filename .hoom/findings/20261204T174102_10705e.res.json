@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T174102_10705e",
-  "as": "corregido",
-  "evidence": "Decision de Hoom (2026-12-04, «Test-writer lo adopta»): el test-writer reviso y adopto en su archivo el test que el writer habia agregado (TestHallazgo0f4078_ElSelladoNoCorreElFsmonitor); lo reescribio con comprobaciones de fixture (el hook cuelga un git status comun) y del lock libre (run 20261204T174608_e9e1c3, trasplantado cmd/hoom/lo_cerrado_se_archiva_unix_test.go). El archivo vuelve a ser contenido del test-writer; el test pasa con 952e0bb (go test -run TestHallazgo0f4078 ./cmd/hoom: PASS 7,06 s).",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-04T17:59:54.334367Z"
-}
