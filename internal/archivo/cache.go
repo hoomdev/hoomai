@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -145,16 +147,18 @@ func parsearArchivo(rel string, raw []byte, sig firmaArchivo, ahora time.Time) *
 // leerRegularConInfo opens name in sub as the regular file described by fi,
 // returning its bytes and the descriptor's FileInfo. If another writer
 // atomically renames a new regular file over name between Lstat and open, it
-// retries briefly so concurrent readers observe the old or new file cleanly.
+// retries so concurrent readers observe the old or new file cleanly (even when
+// the OS immediately reuses the freed inode number).
 func leerRegularConInfo(sub *os.Root, name string, fi fs.FileInfo, max int64) ([]byte, fs.FileInfo, error) {
-	const maxIntentos = 4
+	const maxIntentos = 32
 	cur := fi
 	for intento := 0; intento < maxIntentos; intento++ {
 		f, err := hoomfs.AbrirRegularEn(sub, name, cur)
 		if err != nil {
-			if intento+1 < maxIntentos {
-				if next, lerr := sub.Lstat(name); lerr == nil && next.Mode().IsRegular() && !os.SameFile(cur, next) {
+			if intento+1 < maxIntentos && strings.Contains(err.Error(), "cambio entre mirarlo y abrirlo") {
+				if next, lerr := sub.Lstat(name); lerr == nil && next.Mode().IsRegular() {
 					cur = next
+					runtime.Gosched()
 					continue
 				}
 			}
@@ -241,10 +245,12 @@ func (st *estadoLectura) leerArchivo(sub *os.Root, name, frel string) {
 		return
 	}
 
+	sigDesc := obtenerFirma(descInfo)
+
 	// Racy validation: if bytes match, reuse parsed result without reparsing.
-	if cached != nil && sig == cached.firma && cached.racy && bytes.Equal(raw, cached.raw) {
+	if cached != nil && sigDesc == cached.firma && cached.racy && bytes.Equal(raw, cached.raw) {
 		ent := cached
-		if sig.conInodo && !sig.esRacy(ahora) {
+		if sigDesc.conInodo && !sigDesc.esRacy(ahora) {
 			// File is now strictly older than the racy window and bytes matched:
 			// promote to a non-racy immutable entry and release raw bytes.
 			ent = &archivoParseado{
@@ -262,7 +268,6 @@ func (st *estadoLectura) leerArchivo(sub *os.Root, name, frel string) {
 	}
 
 	// Cache miss: parse and verify sha256.
-	sigDesc := obtenerFirma(descInfo)
 	if int64(len(raw)) != descInfo.Size() {
 		sigDesc.size = int64(len(raw))
 		sigDesc.conInodo = false
