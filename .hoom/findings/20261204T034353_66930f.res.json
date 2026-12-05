@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T034353_66930f",
+  "as": "corregido",
+  "evidence": "Requisito de la spec lo-cerrado-se-archiva (CA-871), corregido en internal/gitx/hashobject.go: si git hash-object --path falla para una aprobacion solo archivada, hoom check sale con 1 nombrandola y nunca da otra huella. Reproducido con los tests del test-writer de la spec lo-cerrado-se-archiva copiados sobre 37e6c04 (main) y sobre 820fbcc (rama hoom/lo-cerrado-se-archiva, PR 126), go test -count=1 -v. TestCA871_HuellaConTMPDIRInexistente y TestCA871_HuellaConUnFiltroQueFalla fallan en 37e6c04 (hoom check sale con 0: el bug del hallazgo) y pasan en 820fbcc.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-05T04:21:47.597204Z"
+}
