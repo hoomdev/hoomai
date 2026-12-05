@@ -24,7 +24,6 @@ import (
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/riesgo"
 	"github.com/hoomdev/hoomai/internal/runcmd"
-	selladopkg "github.com/hoomdev/hoomai/internal/sellado"
 	"github.com/hoomdev/hoomai/internal/spec"
 	"github.com/hoomdev/hoomai/internal/taskcmd"
 	"github.com/hoomdev/hoomai/internal/verdict"
@@ -909,7 +908,7 @@ func (t *tree) calcularSinCommitear() []string {
 
 	var headBlobs map[string][]byte
 	if len(pedir) > 0 {
-		if blobs, err := selladopkg.BytesEnHead(t.dir, pedir); err == nil {
+		if blobs, err := gitx.BytesEnHead(t.dir, pedir); err == nil {
 			headBlobs = blobs
 		}
 	}

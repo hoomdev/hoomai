@@ -1,20 +1,17 @@
 package boardcmd
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -521,7 +518,7 @@ func (h *history) borradosAntes(c gitCommit, kindOf func(string) string) map[str
 		rutas = append(rutas, f.path)
 		pedir = append(pedir, c.sha+"^:"+f.path)
 	}
-	blobs, err := catFileBatch(h.dir, pedir, 256<<20)
+	blobs, err := gitx.CatFileBatch(h.dir, pedir, 256<<20)
 	if err != nil {
 		return nil
 	}
@@ -563,7 +560,7 @@ func (h *history) archivadosEn(sha string) map[string]map[string]bool {
 		}
 		oids = append(oids, campos[2])
 	}
-	blobs, err := catFileBatch(h.dir, oids, archivo.MaxArchivo)
+	blobs, err := gitx.CatFileBatch(h.dir, oids, archivo.MaxArchivo)
 	if err != nil {
 		return m
 	}
@@ -585,56 +582,6 @@ func (h *history) archivadosEn(sha string) map[string]map[string]bool {
 		}
 	}
 	return m
-}
-
-// catFileBatch reads the blobs of pedir in one git cat-file --batch call;
-// missing, non-blob, or oversized objects are skipped.
-func catFileBatch(dir string, pedir []string, max int64) (map[string][]byte, error) {
-	out := map[string][]byte{}
-	if len(pedir) == 0 {
-		return out, nil
-	}
-	var in bytes.Buffer
-	for _, p := range pedir {
-		in.WriteString(p + "\n")
-	}
-	raw, err := gitx.SalidaConTope(dir, gitx.TopeListado, &in, "cat-file", "--batch")
-	if err != nil {
-		return nil, err
-	}
-	br := bufio.NewReader(bytes.NewReader(raw))
-	for _, p := range pedir {
-		cab, err := br.ReadString('\n')
-		if err != nil {
-			return nil, fmt.Errorf("git cat-file --batch: %v", err)
-		}
-		linea := strings.TrimRight(cab, "\r\n")
-		if strings.HasSuffix(linea, " missing") || strings.HasSuffix(linea, " ambiguous") {
-			continue
-		}
-		campos := strings.Fields(linea)
-		if len(campos) != 3 {
-			continue
-		}
-		n, err := strconv.ParseInt(campos[2], 10, 64)
-		if err != nil || n < 0 {
-			return nil, fmt.Errorf("git cat-file --batch: tamano %q de %s", campos[2], p)
-		}
-		if n > max {
-			if _, err := io.CopyN(io.Discard, br, n+1); err != nil {
-				return nil, fmt.Errorf("git cat-file --batch: %v", err)
-			}
-			continue
-		}
-		buf := make([]byte, n+1)
-		if _, err := io.ReadFull(br, buf); err != nil {
-			return nil, fmt.Errorf("git cat-file --batch: %v", err)
-		}
-		if campos[1] == "blob" {
-			out[p] = buf[:n]
-		}
-	}
-	return out, nil
 }
 
 // sellado says whether the commit c only moves records to task files: it
@@ -1070,7 +1017,7 @@ func blob(dir, sha, p string) ([]byte, error) {
 		return nil, fmt.Errorf("ruta invalida %q", p)
 	}
 	spec := sha + ":" + p
-	blobs, err := catFileBatch(dir, []string{spec}, 256<<20)
+	blobs, err := gitx.CatFileBatch(dir, []string{spec}, 256<<20)
 	if err != nil {
 		return nil, err
 	}
