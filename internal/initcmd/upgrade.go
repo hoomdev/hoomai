@@ -228,17 +228,19 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 				continue // gate declarado ausente: respetar intacto
 			}
 
-			// --threads=max -> --threads={threads}
+			// Limite de CPU conservador ({threads}) en cmd y diff_cmd sin romper sintaxis.
 			threadsChanged := false
-			if strings.Contains(cmdNode.Value, "--threads=max") {
-				cmdNode.Value = strings.ReplaceAll(cmdNode.Value, "--threads=max", "--threads={threads}")
+			if optCmd := aplicarLimiteHilos(cmdNode.Value); optCmd != cmdNode.Value {
+				cmdNode.Value = optCmd
 				cmdVal = strings.TrimSpace(cmdNode.Value)
 				threadsChanged = true
 			}
 			diffNode := findMapValue(gateMap, "diff_cmd")
-			if diffNode != nil && diffNode.Kind == yaml.ScalarNode && strings.Contains(diffNode.Value, "--threads=max") {
-				diffNode.Value = strings.ReplaceAll(diffNode.Value, "--threads=max", "--threads={threads}")
-				threadsChanged = true
+			if diffNode != nil && diffNode.Kind == yaml.ScalarNode {
+				if optDiff := aplicarLimiteHilos(diffNode.Value); optDiff != diffNode.Value {
+					diffNode.Value = optDiff
+					threadsChanged = true
+				}
 			}
 			if threadsChanged {
 				updated = append(updated, fmt.Sprintf("gates.%s (threads)", gateName))
@@ -258,7 +260,7 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 
 			// aplica_en por stack solo si el gate no declara ninguno todavia
 			if findMapValue(gateMap, "aplica_en") == nil {
-				if patrones := defaultAplicaEnParaGate(profile, gateName); len(patrones) > 0 {
+				if patrones := defaultAplicaEnParaGate(profile, gateName, cmdVal); len(patrones) > 0 {
 					setMapStringSlice(gateMap, "aplica_en", patrones)
 					updated = append(updated, fmt.Sprintf("gates.%s.aplica_en", gateName))
 				}
@@ -321,14 +323,21 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 	return buf.String(), added, updated, nil
 }
 
-func defaultAplicaEnParaGate(profile, gate string) []string {
+func defaultAplicaEnParaGate(profile, gate, cmd string) []string {
 	switch profile {
 	case "laravel":
 		switch gate {
+		case "test":
+			return []string{"app/**", "bootstrap/**", "routes/**", "config/**", "database/**", "resources/views/**", "tests/**", "composer.json", "composer.lock", "phpunit.xml*"}
 		case "static", "lint", "arch":
 			return []string{"app/**", "routes/**", "config/**", "database/**", "tests/**", "composer.json", "composer.lock"}
 		case "mutation":
 			return []string{"app/**", "routes/**", "config/**", "database/**", "tests/**"}
+		case "build":
+			if strings.Contains(strings.ToLower(cmd), "composer") {
+				return []string{"composer.json", "composer.lock"}
+			}
+			return []string{"resources/**", "package.json", "package-lock.json", "vite.config.*"}
 		case "test_vue", "test_js":
 			return []string{"resources/**", "package.json", "package-lock.json", "vite.config.*"}
 		}
@@ -340,12 +349,17 @@ func defaultAplicaEnParaGate(profile, gate string) []string {
 	case "node":
 		switch gate {
 		case "test", "static", "lint", "arch", "mutation", "build":
-			return []string{"src/**", "app/**", "tests/**", "package.json", "package-lock.json", "tsconfig*.json", "vite.config.*"}
+			return []string{"src/**", "app/**", "tests/**", "**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs", "package.json", "package-lock.json", "tsconfig*.json", "vite.config.*"}
 		}
 	case "python":
 		switch gate {
 		case "test", "static", "lint", "arch", "mutation", "build":
 			return []string{"**/*.py", "pyproject.toml", "requirements*.txt"}
+		}
+	case "kmp", "kmp-compose":
+		switch gate {
+		case "test", "static", "lint", "arch", "mutation", "build", "compose_lint", "compose_metrics":
+			return []string{"**/*.kt", "**/*.kts", "**/*.java", "**/*.xml", "gradle/**", "gradle.properties", "**/composeResources/**"}
 		}
 	}
 	return nil
@@ -371,10 +385,206 @@ func defaultDiffCmdParaGate(dir, profile, gate, cmd string) string {
 		}
 	case "test":
 		if profile == "go" && strings.HasPrefix(cmd, "go test") && !strings.Contains(cmd, "{packages}") {
-			return "go test -timeout 10m {packages}"
+			return "go test -p {threads} -timeout 10m {packages}"
 		}
 	}
 	return ""
+}
+
+// aplicarLimiteHilos adds a conservative {threads} CPU cap to well-known
+// parallel test/build runners without altering user-specified thread flags,
+// shell pipelines, or generic wrappers like `npm test`.
+func aplicarLimiteHilos(cmd string) string {
+	out := cmd
+	if strings.Contains(out, "--threads=max") {
+		out = strings.ReplaceAll(out, "--threads=max", "--threads={threads}")
+	}
+	trimmed := strings.TrimSpace(out)
+	if trimmed == "" || tieneOperadorShell(trimmed) {
+		return out
+	}
+	fields := strings.Fields(trimmed)
+	if len(fields) == 0 {
+		return out
+	}
+
+	// Go: `go test ...` -> `go test -p {threads} ...`
+	if len(fields) >= 2 && fields[0] == "go" && fields[1] == "test" {
+		if !tieneBandera(fields[2:], "-p") {
+			return insertarTrasPrefijo(out, "go test", "-p {threads}")
+		}
+		return out
+	}
+
+	// Gradle / KMP: `./gradlew ...` or `gradlew ...` -> `./gradlew --max-workers={threads} ...`
+	if baseCmd(fields[0]) == "gradlew" {
+		if !tieneBandera(fields[1:], "--max-workers") {
+			return insertarTrasPrefijo(out, fields[0], "--max-workers={threads}")
+		}
+		return out
+	}
+
+	// Pest / Laravel artisan test when explicitly running in --parallel / -p mode
+	if esPestOArtisanTest(fields) && tieneAlguno(fields, "--parallel", "-p") {
+		if !tieneBandera(fields, "--processes") && !tieneToken(fields, "--") {
+			return strings.TrimRight(out, " \t") + " --processes={threads}"
+		}
+		return out
+	}
+
+	// Direct Vitest / Jest (never bare npm/pnpm/yarn scripts)
+	if esVitestOJestDirecto(fields) {
+		if !tieneBandera(fields, "--maxWorkers") &&
+			!tieneBandera(fields, "--max-workers") &&
+			!tieneBandera(fields, "-w") &&
+			!tieneBandera(fields, "--maxThreads") &&
+			!tieneToken(fields, "--") {
+			return strings.TrimRight(out, " \t") + " --maxWorkers={threads}"
+		}
+		return out
+	}
+
+	// Pytest with pytest-xdist auto parallelism (`-n auto`, `--numprocesses=auto`)
+	if esPytest(fields) {
+		return reemplazarPytestAuto(out)
+	}
+
+	return out
+}
+
+func tieneOperadorShell(s string) bool {
+	return strings.ContainsAny(s, ";|\n") || strings.Contains(s, "&&") || strings.Contains(s, "||")
+}
+
+func baseCmd(tok string) string {
+	return filepath.Base(tok)
+}
+
+func tieneBandera(args []string, flag string) bool {
+	prefix := flag + "="
+	for _, a := range args {
+		if a == flag || strings.HasPrefix(a, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func tieneToken(args []string, target string) bool {
+	for _, a := range args {
+		if a == target {
+			return true
+		}
+	}
+	return false
+}
+
+func tieneAlguno(args []string, targets ...string) bool {
+	for _, t := range targets {
+		if tieneToken(args, t) {
+			return true
+		}
+	}
+	return false
+}
+
+func insertarTrasPrefijo(s, prefijo, insercion string) string {
+	idx := strings.Index(s, prefijo)
+	if idx < 0 {
+		return s
+	}
+	fin := idx + len(prefijo)
+	return s[:fin] + " " + insercion + s[fin:]
+}
+
+func esPestOArtisanTest(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	if baseCmd(fields[0]) == "pest" {
+		return true
+	}
+	if baseCmd(fields[0]) == "php" && len(fields) >= 2 {
+		if baseCmd(fields[1]) == "pest" {
+			return true
+		}
+		if baseCmd(fields[1]) == "artisan" && len(fields) >= 3 && fields[2] == "test" {
+			return true
+		}
+	}
+	return false
+}
+
+func esVitestOJestDirecto(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	first := baseCmd(fields[0])
+	if first == "vitest" || first == "jest" {
+		return true
+	}
+	if first == "npx" || first == "pnpx" {
+		for _, tok := range fields[1:] {
+			if strings.HasPrefix(tok, "-") {
+				continue
+			}
+			b := baseCmd(tok)
+			return b == "vitest" || b == "jest"
+		}
+	}
+	return false
+}
+
+func esPytest(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	if baseCmd(fields[0]) == "pytest" {
+		return true
+	}
+	if (fields[0] == "uv" || fields[0] == "poetry") && len(fields) >= 3 && fields[1] == "run" && baseCmd(fields[2]) == "pytest" {
+		return true
+	}
+	if (baseCmd(fields[0]) == "python" || baseCmd(fields[0]) == "python3") && len(fields) >= 3 && fields[1] == "-m" && fields[2] == "pytest" {
+		return true
+	}
+	return false
+}
+
+func reemplazarPytestAuto(cmd string) string {
+	reemplazos := [][2]string{
+		{"-n=auto", "-n={threads}"},
+		{"--numprocesses=auto", "--numprocesses={threads}"},
+		{"-n auto", "-n {threads}"},
+		{"--numprocesses auto", "--numprocesses {threads}"},
+	}
+	out := cmd
+	for _, par := range reemplazos {
+		out = reemplazarTokenExacto(out, par[0], par[1])
+	}
+	return out
+}
+
+func reemplazarTokenExacto(s, viejo, nuevo string) string {
+	var b strings.Builder
+	rest := s
+	for {
+		idx := strings.Index(rest, viejo)
+		if idx < 0 {
+			b.WriteString(rest)
+			return b.String()
+		}
+		antesOk := idx == 0 || rest[idx-1] == ' ' || rest[idx-1] == '\t'
+		fin := idx + len(viejo)
+		despuesOk := fin == len(rest) || rest[fin] == ' ' || rest[fin] == '\t'
+		if antesOk && despuesOk {
+			b.WriteString(rest[:idx])
+			b.WriteString(nuevo)
+		} else {
+			b.WriteString(rest[:fin])
+		}
+		rest = rest[fin:]
+	}
 }
 
 func parseSectionValue(text, key string) (*yaml.Node, error) {

@@ -178,7 +178,37 @@ func AdaptarGates(dir, profileName string, base map[string]manifest.Gate) (map[s
 	if n := adaptarSecurity(dir, gates); n != "" {
 		notas = append(notas, n)
 	}
+	aplicarDefaultsAGates(profileName, gates)
 	return gates, notas
+}
+
+// aplicarDefaultsAGates ensures every active (non-empty) gate configured by
+// `hoom init` gets the same conservative {threads} CPU limit and stack-level
+// aplica_en defaults that `hoom upgrade --defaults` applies to existing repos.
+func aplicarDefaultsAGates(profileName string, gates map[string]manifest.Gate) {
+	for name, g := range gates {
+		cmdVal := strings.TrimSpace(g.CmdStr())
+		if cmdVal == "" {
+			continue
+		}
+		if g.Cmd != nil {
+			if opt := aplicarLimiteHilos(*g.Cmd); opt != *g.Cmd {
+				g.Cmd = strPtr(opt)
+				cmdVal = strings.TrimSpace(opt)
+			}
+		}
+		if g.DiffCmd != nil && strings.TrimSpace(*g.DiffCmd) != "" {
+			if opt := aplicarLimiteHilos(*g.DiffCmd); opt != *g.DiffCmd {
+				g.DiffCmd = strPtr(opt)
+			}
+		}
+		if len(g.AplicaEn) == 0 {
+			if patrones := defaultAplicaEnParaGate(profileName, name, cmdVal); len(patrones) > 0 {
+				g.AplicaEn = patrones
+			}
+		}
+		gates[name] = g
+	}
 }
 
 func adaptarSecurity(dir string, gates map[string]manifest.Gate) string {
@@ -253,10 +283,6 @@ func adaptarLaravel(dir string, gates map[string]manifest.Gate) []string {
 		notas = append(notas, "gate arch: AUSENTE (no existe tests/Arch con Pest)")
 	}
 
-	phpAplicaEn := []string{"app/**", "routes/**", "config/**", "database/**", "tests/**", "composer.json", "composer.lock"}
-	mutAplicaEn := []string{"app/**", "routes/**", "config/**", "database/**", "tests/**"}
-	frontAplicaEn := []string{"resources/**", "package.json", "package-lock.json", "vite.config.*"}
-
 	// static: PHPStan / Larastan
 	hasPHPStan := comp.hasPkg("phpstan/phpstan", "larastan/larastan", "nunomaduro/larastan") ||
 		fileExists(dir, "vendor/bin/phpstan") || fileExists(dir, "phpstan.neon") || fileExists(dir, "phpstan.neon.dist")
@@ -264,7 +290,6 @@ func adaptarLaravel(dir string, gates map[string]manifest.Gate) []string {
 		gates["static"] = manifest.Gate{
 			Required: boolPtr(true),
 			Cmd:      strPtr("vendor/bin/phpstan analyse --no-progress --error-format=raw"),
-			AplicaEn: append([]string(nil), phpAplicaEn...),
 			Notes:    "Detectado PHPStan/Larastan (nivel definido en phpstan.neon).",
 		}
 	} else {
@@ -278,7 +303,6 @@ func adaptarLaravel(dir string, gates map[string]manifest.Gate) []string {
 		gates["lint"] = manifest.Gate{
 			Required: boolPtr(false),
 			Cmd:      strPtr("vendor/bin/pint --test"),
-			AplicaEn: append([]string(nil), phpAplicaEn...),
 			Notes:    "Detectado Laravel Pint (opcional por defecto; sube a required: true cuando el estilo este limpio).",
 		}
 	} else {
@@ -298,14 +322,10 @@ func adaptarLaravel(dir string, gates map[string]manifest.Gate) []string {
 			Required: boolPtr(true),
 			Cmd:      strPtr("sh scripts/mutacion.sh"),
 			DiffCmd:  strPtr(mutDiff),
-			AplicaEn: append([]string(nil), mutAplicaEn...),
 			Notes:    "Detectado scripts/mutacion.sh del proyecto.",
 		}
 	case hasInfection:
-		// keep profile's infection gate, adding PHP aplica_en for work verifies
-		g := gates["mutation"]
-		g.AplicaEn = append([]string(nil), mutAplicaEn...)
-		gates["mutation"] = g
+		// keep profile's infection gate; aplicarDefaultsAGates sets aplica_en
 	default:
 		gates["mutation"] = gateAusente("No se detecto Infection ni scripts/mutacion.sh; AUSENTE en ambar.")
 		notas = append(notas, "gate mutation: AUSENTE (ni Infection ni scripts/mutacion.sh detectados)")
@@ -335,7 +355,6 @@ func adaptarLaravel(dir string, gates map[string]manifest.Gate) []string {
 		gates[gateName] = manifest.Gate{
 			Required: boolPtr(true),
 			Cmd:      strPtr(nodePrefix + "npm test"),
-			AplicaEn: append([]string(nil), frontAplicaEn...),
 			Notes:    "Detectado script test en package.json.",
 		}
 		notas = append(notas, fmt.Sprintf("gate %s: detectado script test en package.json", gateName))
