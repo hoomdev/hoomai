@@ -1,0 +1,128 @@
+{
+  "schema": "hoom.verdict/v1",
+  "id": "2026-12-05T18-47-26Z_d730876a",
+  "created_at": "2026-12-05T18:47:26.601578Z",
+  "project": "hoomai",
+  "profile": "go",
+  "policy": "strict",
+  "git": {
+    "is_repo": true,
+    "commit": "587eb6a11307",
+    "branch": "lo-archivado-se-lee-una-vez",
+    "dirty": true,
+    "base": "main",
+    "changed_files": [
+      ".hoom/specs/lo-archivado-se-lee-una-vez.md",
+      "cmd/hoom/lo_archivado_se_lee_una_vez_test.go",
+      "internal/archivo/archivo.go",
+      "internal/archivo/cache.go",
+      "internal/archivo/firma_bsd.go",
+      "internal/archivo/firma_linux.go",
+      "internal/archivo/firma_other.go",
+      "internal/archivo/lo_archivado_se_lee_una_vez_test.go",
+      "internal/archivo/lo_archivado_se_lee_una_vez_unix_test.go",
+      "internal/boardcmd/gather.go",
+      "internal/boardcmd/lo_archivado_se_lee_una_vez_test.go",
+      "internal/boardcmd/timeline.go",
+      "internal/servecmd/lo_archivado_se_lee_una_vez_test.go"
+    ],
+    "change_fingerprint": "ce9e04180e4212e8",
+    "insertions": 3559,
+    "deletions": 117
+  },
+  "gates": [
+    {
+      "name": "findings_open",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "exit_code": 0,
+      "duration_ms": 765,
+      "notes": "0 abiertos que bloquean (block_on: high) · alcance: todos los hallazgos · no bloquean: 64 medium, 62 low"
+    },
+    {
+      "name": "build",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go build ./...",
+      "exit_code": 0,
+      "duration_ms": 578
+    },
+    {
+      "name": "lint",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "golangci-lint run ./...",
+      "exit_code": 0,
+      "duration_ms": 827,
+      "output_tail": "0 issues."
+    },
+    {
+      "name": "static",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go vet ./...",
+      "exit_code": 0,
+      "duration_ms": 440
+    },
+    {
+      "name": "security",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "sh .hoom/semgrep/gate.sh",
+      "exit_code": 0,
+      "duration_ms": 18956
+    },
+    {
+      "name": "arch",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "Opcional: arch-go con arch-go.yml (reglas de dependencias entre paquetes)."
+    },
+    {
+      "name": "test",
+      "required": true,
+      "status": "pass",
+      "scope": "diff",
+      "command": "go test -timeout 20m ./cmd/hoom ./internal/archivo ./internal/boardcmd ./internal/servecmd",
+      "exit_code": 0,
+      "duration_ms": 635383,
+      "output_tail": "ok  \tgithub.com/hoomdev/hoomai/cmd/hoom\t437.524s\nok  \tgithub.com/hoomdev/hoomai/internal/archivo\t(cached)\nok  \tgithub.com/hoomdev/hoomai/internal/boardcmd\t614.856s\nok  \tgithub.com/hoomdev/hoomai/internal/servecmd\t447.553s"
+    },
+    {
+      "name": "mutation",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "partial": "Gremlins es menos maduro que Infection/Pitest y no soporta scoping por diff nativo.",
+      "notes": "Cobertura parcial DECLARADA. Correr acotado por paquete cuando sea posible."
+    }
+  ],
+  "summary": {
+    "pass": 6,
+    "fail": 0,
+    "error": 0,
+    "absent": 2,
+    "skipped": 0
+  },
+  "verdict": "green",
+  "riesgo": {
+    "declarado": "normal",
+    "efectivo": "normal",
+    "motivo": "sin tarjeta: riesgo normal"
+  },
+  "tamano": {
+    "producto": 793,
+    "pruebas": 2866,
+    "hoom": 17
+  }
+}

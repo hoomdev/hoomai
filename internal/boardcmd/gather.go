@@ -365,6 +365,7 @@ type tree struct {
 	head            string   // HEAD's sha, resolved once; "" = git could not
 	base            string   // the base's sha, resolved once; "" = git could not
 	status          []string // uncommitted paths, relative to dir
+	sinComm         []string // uncommitted with task files expanded, computed once
 	fingerprint     string
 	changed         []string // the candidate's files (gitx.Snapshot)
 	archivos        []string // changed plus the committed deletions (archivosConBorrados)
@@ -844,10 +845,38 @@ func (g *gatherer) uncommitted(ev Evidence, t *tree, dir string, verdicts []*ver
 // (lo-archivado-se-lee): a task file not in Git yet stands for each record
 // it holds that only exists archived, shown `<archivo>:<linea> (<ruta>)`,
 // and a loose record deleted because a task file holds it was moved, not
-// lost: it is not listed.
+// lost: it is not listed. Computed once per evidence tree, with HEAD checks
+// batched in one git cat-file --batch (lo-archivado-se-lee-una-vez).
 func (t *tree) sinCommitear() []string {
+	t.once("sinCommitear", func() {
+		t.sinComm = t.calcularSinCommitear()
+	})
+	return t.sinComm
+}
+
+func (t *tree) calcularSinCommitear() []string {
 	var arch *archivo.Archivados
-	out := []string{}
+	type candidato struct {
+		arch      string
+		ruta      string
+		mostrado  string
+		contenido []byte
+		sano      bool
+	}
+	type itemSalida struct {
+		directo string
+		cand    *candidato
+	}
+	var items []itemSalida
+	var pedir []string
+	pedido := map[string]bool{}
+	pedirUnaVez := func(p string) {
+		if !pedido[p] {
+			pedido[p] = true
+			pedir = append(pedir, p)
+		}
+	}
+
 	for _, p := range t.uncommitted() {
 		if arch == nil && (archivo.EsDeArchivo(p) || esRegistro(p)) {
 			arch = archivo.Leer(t.dir)
@@ -855,41 +884,76 @@ func (t *tree) sinCommitear() []string {
 		switch {
 		case archivo.EsDeArchivo(p):
 			for _, u := range arch.DeArchivo(p) {
-				if m := arch.Mostrar(t.dir, u.Ruta); m != u.Ruta && strings.HasPrefix(m, u.Ref+" ") && !t.enHead(p, u.Ruta) {
-					out = append(out, m)
+				m := arch.Mostrar(t.dir, u.Ruta)
+				if m == u.Ruta || !strings.HasPrefix(m, u.Ref+" ") {
+					continue
 				}
+				c := &candidato{arch: p, ruta: u.Ruta, mostrado: m}
+				if carpeta, nombre, ok := archivo.RutaValida(u.Ruta); ok && arch.Tiene(carpeta, nombre) {
+					if e, _ := arch.Resolver(carpeta, nombre, nil, 256<<20); e.Err == nil {
+						c.contenido = e.Contenido
+						c.sano = true
+						pedirUnaVez(u.Ruta)
+						pedirUnaVez(p)
+					}
+				}
+				items = append(items, itemSalida{cand: c})
 			}
 		case esRegistro(p) && arch.Mostrar(t.dir, p) != p:
 			// moved to a task file
 		default:
-			out = append(out, p)
+			items = append(items, itemSalida{directo: p})
 		}
+	}
+
+	var headBlobs map[string][]byte
+	if len(pedir) > 0 {
+		if blobs, err := gitx.BytesEnHead(t.dir, pedir); err == nil {
+			headBlobs = blobs
+		}
+	}
+
+	lineasHead := map[string]map[string][][]byte{}
+	enArchivoHead := func(archPath, ruta string, contenido []byte) bool {
+		porRuta, ok := lineasHead[archPath]
+		if !ok {
+			porRuta = map[string][][]byte{}
+			if blob, existe := headBlobs[archPath]; existe {
+				regs, _ := archivo.LeerLineas(blob)
+				for _, l := range regs {
+					if l.Sano {
+						porRuta[l.Ruta] = append(porRuta[l.Ruta], l.Texto)
+					}
+				}
+			}
+			lineasHead[archPath] = porRuta
+		}
+		for _, txt := range porRuta[ruta] {
+			if bytes.Equal(txt, contenido) {
+				return true
+			}
+		}
+		return false
+	}
+
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		if it.cand == nil {
+			out = append(out, it.directo)
+			continue
+		}
+		c := it.cand
+		if c.sano && headBlobs != nil {
+			if loose, ok := headBlobs[c.ruta]; ok && bytes.Equal(loose, c.contenido) {
+				continue
+			}
+			if enArchivoHead(c.arch, c.ruta, c.contenido) {
+				continue
+			}
+		}
+		out = append(out, c.mostrado)
 	}
 	return out
-}
-
-// enHead says whether the record ruta, archived in the task file arch, is
-// already in HEAD with the same bytes, loose or in that task file: moving a
-// committed record to a task file leaves nothing of it to commit.
-func (t *tree) enHead(arch, ruta string) bool {
-	e, ok := archivo.Buscar(t.dir, ruta, 256<<20)
-	if !ok || e.Err != nil {
-		return false
-	}
-	if raw, ok, err := gitx.ShowFile(t.dir, "HEAD", ruta); err == nil && ok && bytes.Equal(raw, e.Contenido) {
-		return true
-	}
-	raw, ok, err := gitx.ShowFile(t.dir, "HEAD", arch)
-	if err != nil || !ok {
-		return false
-	}
-	regs, _ := archivo.LeerLineas(raw)
-	for _, l := range regs {
-		if l.Sano && l.Ruta == ruta && bytes.Equal(l.Texto, e.Contenido) {
-			return true
-		}
-	}
-	return false
 }
 
 // soloArchivados is Evidence.Archivados of the tree, read once.
