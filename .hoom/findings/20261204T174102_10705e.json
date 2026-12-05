@@ -1,0 +1,11 @@
+{
+  "id": "20261204T174102_10705e",
+  "created_at": "2026-12-04T17:41:02.788851Z",
+  "severity": "high",
+  "lens": "risk",
+  "file": "cmd/hoom/lo_cerrado_se_archiva_unix_test.go",
+  "description": "tests-del-test-writer: el rol writer escribio cmd/hoom/lo_cerrado_se_archiva_unix_test.go - los tests del test-writer no los cambia el writer: pide de nuevo al test-writer",
+  "author": "hoom gate de scope",
+  "fingerprint": "c6f8ce500ec4d721",
+  "task": "lo-cerrado-se-archiva"
+}

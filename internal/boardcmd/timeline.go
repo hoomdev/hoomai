@@ -161,10 +161,11 @@ type history struct {
 	items           []timelineItem
 	notes           []string
 	approvalsAt     map[string][]string // sha -> hashes approved in that commit
-	// archivados are the task files of the evidence tree (lo-archivado-se-lee):
-	// a record deleted as a loose file that one of them holds was moved
-	// there, and its deletion is no entry
-	archivados *archivo.Archivados
+	// archivoEn are, by commit, the records the task files of its tree
+	// hold (archivadosEn): a loose file deleted in a commit whose tree
+	// holds it archived with the same bytes was moved, and its deletion is
+	// no entry (lo-cerrado-se-archiva, finding d0bcab)
+	archivoEn map[string]map[string]map[string]bool
 }
 
 // timelineItem is an entry with the private data its meter effect needs:
@@ -206,7 +207,7 @@ func (h *history) gitEntries() (err error) {
 	}()
 	s := h.ev.Item.Slug
 	h.approvalsAt = map[string][]string{}
-	h.archivados = archivo.Leer(h.dir)
+	h.archivoEn = map[string]map[string]map[string]bool{}
 	specPath := specOf(h.ev)
 
 	// the card's evidence files in its evidence tree
@@ -483,24 +484,70 @@ func (h *history) taskCommits() error {
 }
 
 // movidoAlArchivo says whether f is, in the commit c, the deletion of a
-// record that a task file c also touches holds: the record was moved, not
-// deleted, and the commit that moves it adds or removes no entry
-// (lo-archivado-se-lee). The deletion of an earlier commit is still one.
+// loose record that the tree of that same commit holds archived with the
+// same bytes, in any task file: the record was moved, not deleted, and its
+// deletion is no entry, wherever the task file is today and whether or not
+// c touched it (lo-cerrado-se-archiva, finding d0bcab). The deletion of a
+// loose file that was not archived, or archived with other bytes, is still
+// one.
 func (h *history) movidoAlArchivo(c gitCommit, f gitFile) bool {
-	if f.letter != "D" || h.archivados == nil {
+	if f.letter != "D" || !esRegistro(f.path) {
 		return false
 	}
-	for _, g := range c.files {
-		if !archivo.EsDeArchivo(g.path) {
+	textos := h.archivadosEn(c.sha)[f.path]
+	if len(textos) == 0 {
+		return false
+	}
+	antes, err := blob(h.dir, c.sha+"^", f.path)
+	if err != nil {
+		return false
+	}
+	sum := sha256.Sum256(antes)
+	return textos[hex.EncodeToString(sum[:])]
+}
+
+// archivadosEn are the records the task files of the tree of the commit
+// sha hold, by ruta: the sha256 of each texto, healthy lines only. Read
+// once per commit; a git that fails holds none.
+func (h *history) archivadosEn(sha string) map[string]map[string]bool {
+	if m, ok := h.archivoEn[sha]; ok {
+		return m
+	}
+	m := map[string]map[string]bool{}
+	h.archivoEn[sha] = m
+	out, err := gitRun(h.dir, "ls-tree", "-r", "-z", gitx.EndOfOptions, sha, "--", ".hoom/"+archivo.Dir)
+	if err != nil {
+		return m
+	}
+	for _, e := range strings.Split(out, "\x00") {
+		meta, p, ok := strings.Cut(e, "\t")
+		campos := strings.Fields(meta)
+		if !ok || len(campos) != 3 || campos[1] != "blob" {
 			continue
 		}
-		for _, u := range h.archivados.DeArchivo(g.path) {
-			if u.Ruta == f.path {
-				return true
+		partes := strings.Split(strings.TrimPrefix(p, ".hoom/"+archivo.Dir+"/"), "/")
+		if len(partes) != 2 || !archivo.EsArchivoDeTarea(partes[0], partes[1]) {
+			continue
+		}
+		cmd := exec.Command("git", "cat-file", "blob", campos[2])
+		cmd.Dir = h.dir
+		raw, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		regs, _ := archivo.LeerLineas(raw)
+		for _, l := range regs {
+			if !l.Sano {
+				continue
 			}
+			sum := sha256.Sum256(l.Texto)
+			if m[l.Ruta] == nil {
+				m[l.Ruta] = map[string]bool{}
+			}
+			m[l.Ruta][hex.EncodeToString(sum[:])] = true
 		}
 	}
-	return false
+	return m
 }
 
 // sellado says whether the commit c only moves records to task files: it

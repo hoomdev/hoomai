@@ -5,7 +5,6 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/hoomdev/hoomai/internal/approval"
@@ -123,12 +122,7 @@ func DetailFor(root, base, blockOn, slug string, now time.Time, withDiff bool) (
 	// (lo-archivado-se-lee); everything else as before
 	arch := archivo.Leer(dir)
 	join := func(parts ...string) string {
-		rel := path.Join(parts...)
-		m := arch.Mostrar(dir, rel)
-		if r := archivo.RutaMostrada(m); r != m {
-			return path.Join(ev.Dir, strings.TrimSuffix(m, " ("+r+")")) + " (" + path.Join(ev.Dir, r) + ")"
-		}
-		return path.Join(ev.Dir, rel)
+		return archivo.EnDir(ev.Dir, arch.Mostrar(dir, path.Join(parts...)))
 	}
 	d.Paths = Paths{Item: item.RelPath(slug), Dir: ev.Dir, Reviews: []string{}, Findings: []string{}}
 

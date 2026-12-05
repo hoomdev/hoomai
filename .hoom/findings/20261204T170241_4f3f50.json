@@ -1,0 +1,11 @@
+{
+  "id": "20261204T170241_4f3f50",
+  "created_at": "2026-12-04T17:02:41.180252Z",
+  "severity": "high",
+  "lens": "risk",
+  "file": "internal/itemcmd/traslado.go",
+  "description": "INTRODUCIDO. internal/itemcmd/traslado.go:100: la pertenencia de una linea nueva se valida con u.TareaDe(l.Ruta), que corresponde al registro ganador de toda la union, no al texto de esa linea. Un suelto gana sobre la copia archivada. Reproduccion: tarjeta foo en Hecho y .hoom/reviews/r.json commiteada con task foo; crear .hoom/archivo/2026/foo.jsonl con una linea sana de esa misma ruta pero texto con task bar. item save foo devuelve 0, avanza HEAD y commitea la linea de bar, en vez de negarse y nombrarla como exige CA-870. El control de aislamiento entre tarjetas queda eludido cuando hay copias con distintos bytes. Confirmado con el binario compilado de la rama; script /tmp/hoom-risk-44fa1899-repro.py, caso FOREIGN_LINE; fixture /tmp/hoom-risk-44fa1899-67lao4co/foreign-line. Validar el contenido propio de cada linea nueva, no solo la atribucion de su ruta en la union.",
+  "author": "reviewer@codex",
+  "fingerprint": "84764aa3ec406626",
+  "task": "lo-cerrado-se-archiva"
+}

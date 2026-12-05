@@ -1,0 +1,11 @@
+{
+  "id": "20261204T180323_848003",
+  "created_at": "2026-12-04T18:03:23.764997Z",
+  "severity": "medium",
+  "lens": "resilience",
+  "file": "internal/sellado/sellado.go",
+  "description": "INTRODUCIDO. internal/sellado/sellado.go:415 llama catFile para leer archivos de tarea completos de HEAD, pero catFile en :456-458 los rechaza con maxRegistro (256 MiB), aunque el lector de archivos de tarea admite 1 GiB (internal/archivo/archivo.go:44-46). internal/itemcmd/traslado.go:127 ejecuta esta lectura para cualquier tarjeta, incluso si el archivo grande es de otra tarea y no hay traslado propio. Reproduccion confirmada sin modificar codigo: fixture /private/tmp/hoom-delta-resilience-9wr26r9z/repo, con .hoom/archivo/2026/otra.jsonl commiteado de 274428000 bytes y 66000 lineas; el helper en /private/tmp/hoom-delta-resilience-9wr26r9z/helper valida cada linea con archivo.LeerLineas (66000 sanas) y luego itemcmd.Traslado(repo, demo) devuelve git cat-file --batch: tamano 274428000 de 2056bb148f4de90fdba6615ca19a8bf3c633a6ea. Como Save retorna ese error antes de commitear (internal/itemcmd/itemcmd.go:904-906), acumular un archivo valido entre 256 MiB y 1 GiB impide guardar cualquier tarjeta, no solo la tarea grande. No hay perdida de datos; queda bloqueado el guardado por un limite de registro aplicado al contenedor.",
+  "author": "reviewer@codex",
+  "fingerprint": "4918ce31c95b4659",
+  "task": "lo-cerrado-se-archiva"
+}

@@ -1252,10 +1252,15 @@ func (v *verbo) guardarCon(operando string) int {
 		return code
 	}
 	if len(c.Unsynced) == 0 {
-		fmt.Fprintln(v.e.Out, "no hay nada sin guardar")
-		return 0
-	}
-	if a, ok := c.Action(boardcmd.ActGuardar); ok && !a.Enabled {
+		// a sealed task's move is saved with the card even when the board
+		// shows nothing else (lo-cerrado-se-archiva)
+		if t, err := itemcmd.Traslado(d.Root, d.Slug); err != nil {
+			return v.falla(err.Error())
+		} else if len(t) == 0 {
+			fmt.Fprintln(v.e.Out, "no hay nada sin guardar")
+			return 0
+		}
+	} else if a, ok := c.Action(boardcmd.ActGuardar); ok && !a.Enabled {
 		return v.falla(a.Why)
 	}
 	res, err := itemcmd.Save(d.Root, m.BaseBranch, m.FindingsBlockOn(), d.Slug, nil)

@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T034401_581328",
+  "as": "corregido",
+  "evidence": "Requisito de la spec lo-cerrado-se-archiva (CA-872), corregido en internal/gitx/hashobject.go (gitx.SalidaConTope): git hash-object corre acotado por gitx.TopeListado, muere con sus hijos y la huella falla con git no respondio. Reproducido con los tests del test-writer de la spec lo-cerrado-se-archiva copiados sobre 37e6c04 (main) y sobre 820fbcc (rama hoom/lo-cerrado-se-archiva, PR 126), go test -count=1 -v. TestCA872_HuellaConUnFiltroQueNoResponde falla en 37e6c04 (hoom check tardo 16m40s con un filtro clean que no responde, tope del test 2 s: el bug del hallazgo) y pasa en 820fbcc (3,7 s).",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-05T04:21:47.604431Z"
+}

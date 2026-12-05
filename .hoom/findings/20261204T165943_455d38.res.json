@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T165943_455d38",
+  "as": "corregido",
+  "evidence": "TestHallazgo455d38_SpecAbsolutoDeOtroArbol reproducido por el orquestador: falla con el codigo anterior a la ronda (ce7b4ac) y pasa con 952e0bb. Arreglo 952e0bb: un veredicto con spec absoluto es de la tarea de sus tres ultimas partes, .hoom/specs/\u003cslug\u003e.md, aunque su arbol ya no este (internal/sellado).",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T17:45:11.921316Z"
+}

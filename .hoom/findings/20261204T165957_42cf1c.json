@@ -1,0 +1,11 @@
+{
+  "id": "20261204T165957_42cf1c",
+  "created_at": "2026-12-04T16:59:57.245199Z",
+  "severity": "high",
+  "lens": "reliability",
+  "file": "internal/itemcmd/traslado.go",
+  "description": "INTRODUCIDO: internal/itemcmd/traslado.go:45-51 busca el traslado solo en archivos llamados \u003cslug\u003e.jsonl. El contrato permite que un registro ya archivado con los mismos bytes en cualquier archivo de tarea solo pierda su suelto. Reproduccion con el candidato: tarjeta precios en Hecho, review de precios commiteada tanto suelta en .hoom/reviews/review1.json como en .hoom/archivo/2025/otra.jsonl; hoom archivar precios --si borra el suelto sin crear precios.jsonl (correcto por deduplicacion), pero hoom guardar precios sale 0 con no hay nada sin guardar y git status sigue mostrando D .hoom/reviews/review1.json. item save tiene el mismo problema: Traslado no encuentra el archivo que contiene el registro y el tablero oculta el borrado por ser un traslado. Incumple CA-870: el guardado no commitea los borrados que el sellado hizo. Debe localizar tambien las copias existentes bajo otros nombres, incluido el caso de archivos renombrados.",
+  "author": "reviewer@codex",
+  "fingerprint": "84764aa3ec406626",
+  "task": "lo-cerrado-se-archiva"
+}

@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T165957_576b14",
+  "as": "corregido",
+  "evidence": "TestHallazgo576b14_SinSlugsNoSellaUnaTareaConEspacio reproducido por el orquestador: falla con el codigo anterior a la ronda (ce7b4ac) y pasa con 952e0bb. Arreglo 952e0bb: sin slugs, archivar no sella una tarjeta en Hecho con espacio de trabajo y lo dice (internal/archivarcmd).",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-04T17:45:11.951798Z"
+}

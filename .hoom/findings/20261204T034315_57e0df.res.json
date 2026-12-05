@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T034315_57e0df",
+  "as": "corregido",
+  "evidence": "Requisito de la spec lo-cerrado-se-archiva (seccion Guardar lo sellado, CA-870), corregido en internal/itemcmd/traslado.go: guardar con un archivo de tarea que tiene lineas sin commitear de otra tarjeta se niega nombrandolas y no commitea nada. Reproducido con los tests del test-writer de la spec lo-cerrado-se-archiva copiados sobre 37e6c04 (main) y sobre 820fbcc (rama hoom/lo-cerrado-se-archiva, PR 126), go test -count=1 -v. TestCA870_GuardarSeNiegaConLineasDeOtraTarjeta pasa en 820fbcc; en 37e6c04 falla ya en el fixture (task done sella: 0) porque main no sella, asi que en main el test no llega al bug: la correccion se apoya en el test en verde de la rama.",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-05T04:21:47.582841Z"
+}

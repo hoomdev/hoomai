@@ -1,0 +1,11 @@
+{
+  "id": "20261204T180649_6ba62c",
+  "created_at": "2026-12-04T18:06:49.08402Z",
+  "severity": "medium",
+  "lens": "reliability",
+  "file": "internal/sellado/sellado.go",
+  "description": "INTRODUCIDO por este rango. internal/sellado/sellado.go:415 pasa los archivos de tarea completos de HEAD a catFile, cuyo limite en internal/sellado/sellado.go:457 es maxRegistro (256 MiB), aunque internal/archivo/archivo.go:46 admite archivos de tarea de hasta 1 GiB. Como internal/itemcmd/traslado.go:127 ahora llama LineasEnHead para cualquier tarjeta e internal/itemcmd/itemcmd.go:904 siempre llama Traslado al guardar, un archivo historico grande de otra tarea bloquea guardar cualquier tarjeta, incluso sin traslado propio. Reproduccion ejecutada en /tmp/hoom-reliability-5vkfgjio: repo con solo .hoom/archivo/2026/otra.jsonl commiteado (257 lineas sanas, rutas distintas y textos de aproximadamente 1 MiB, total 269526584 bytes); itemcmd.Traslado(root, \"foo\") devuelve paths=[] y error=git cat-file --batch: tamano \"269526584\" de 11021823268421016694a2db31649ecbf4494503. Antes de este rango ese archivo ajeno no se pasaba al lector de registros al guardar foo. No pierde datos, pero impide el guardado por un limite aplicado al contenedor en lugar del registro.",
+  "author": "reviewer@codex",
+  "fingerprint": "4918ce31c95b4659",
+  "task": "lo-cerrado-se-archiva"
+}

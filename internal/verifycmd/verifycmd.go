@@ -237,6 +237,11 @@ func Run(m *manifest.Manifest, opt Options) (*verdict.Verdict, string, error) {
 	defer unlockVerify()
 
 	git := gitx.Snapshot(m.Dir, m.BaseBranch)
+	if git.ErrHuella != nil {
+		// a verdict certifies a fingerprint: without it there is none to
+		// write (lo-cerrado-se-archiva)
+		return nil, "", git.ErrHuella
+	}
 	// the riesgo and the size of the change, before the gates: the
 	// findings_open gate judges with them
 	med, err := medirElCambio(m, opt, git)

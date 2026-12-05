@@ -6,7 +6,6 @@ package gitx
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -43,6 +42,13 @@ type Info struct {
 	// all 4 review lenses" and the correction line budget.
 	Insertions int `json:"insertions"`
 	Deletions  int `json:"deletions"`
+	// ErrHuella is why ChangeFingerprint could not be computed, nil when it
+	// was: an approval that only exists archived whose git hash-object
+	// --path failed or did not answer within TopeListado
+	// (lo-cerrado-se-archiva). The fingerprint is then "", never another
+	// one computed some other way, and whoever certifies or compares it
+	// (hoom check, hoom verify) fails naming it. Never in the verdict.
+	ErrHuella error `json:"-"`
 }
 
 func run(dir string, args ...string) (string, error) {
@@ -104,7 +110,7 @@ func Snapshot(dir, base string) Info {
 		info.ChangedFiles = append(info.ChangedFiles, f)
 	}
 	sort.Strings(info.ChangedFiles)
-	info.ChangeFingerprint = fingerprint(dir, local)
+	info.ChangeFingerprint, info.ErrHuella = fingerprint(dir, local)
 	info.Insertions, info.Deletions = diffStats(dir, base, info.ChangedFiles)
 	return info
 }
@@ -236,14 +242,14 @@ func lineasDeArchivo(p string) (int, error) {
 // including the verdict files themselves, which are excluded — preserves the
 // fingerprint; changing one byte anywhere breaks it. Deterministic, local,
 // zero tokens.
-func fingerprint(dir string, local map[string]bool) string {
-	h, _ := fingerprintCon(dir, local, func(args ...string) (string, error) { return run(dir, args...) })
-	return h
+func fingerprint(dir string, local map[string]bool) (string, error) {
+	return fingerprintCon(dir, local, func(args ...string) (string, error) { return run(dir, args...) })
 }
 
-// fingerprintCon is fingerprint with the git runner rn: the only error it
-// returns is a git that did not answer (errSinRespuesta); any other failure
-// is what fingerprint always did with it.
+// fingerprintCon is fingerprint with the git runner rn: the errors it
+// returns are a git that did not answer (errSinRespuesta) and an approval
+// that only exists archived whose identity git could not give
+// (blobComoEn); any other failure is what fingerprint always did with it.
 //
 // When dir is a subdirectory of the Git repository (e.g. a monorepo or
 // nested project), every git listing is normalized to the repository root
@@ -319,22 +325,20 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 	// counts as its loose file (lo-archivado-se-lee): moving it to a task file
 	// leaves the fingerprint as it was. The other three directories of a task
 	// file are excluded, archived or not.
-	sha256Git := false // a repository of objects in sha256 names blobs with it
-	for _, v := range entries {
-		sha256Git = len(v) == len("g:")+64
-		break
-	}
 	for _, e := range archivo.SoloArchivados(dir, "approvals", 256<<20) {
 		if e.Err != nil {
 			continue
 		}
 		p := prefix + ".hoom/approvals/" + e.Nombre
-		id, err := blobComoEn(rn, top, p, e.Contenido)
-		if errors.Is(err, errSinRespuesta) {
-			return "", err
+		id, err := blobComoEn(top, p, e.Contenido)
+		if err == nil && id == "" {
+			err = errors.New("git hash-object no dio el id")
 		}
-		if err != nil || id == "" {
-			id = blobGit(e.Contenido, sha256Git)
+		if err != nil {
+			// never another identity: one without the attributes and
+			// filters of its loose file would be another fingerprint
+			// (findings 66930f, 581328)
+			return "", fmt.Errorf("no se pudo calcular la huella del cambio: la aprobacion %s, que solo esta archivada: %w", p, err)
 		}
 		entries[p] = "g:" + id
 	}
@@ -355,8 +359,10 @@ func fingerprintCon(dir string, local map[string]bool, rn func(args ...string) (
 // p of the repository top (--path): the same attributes and filters (eol,
 // text, a clean filter) the loose file would go through, so an archived
 // record has the identity its loose file had. One git per record: only the
-// approvals that exist archived alone go through it.
-func blobComoEn(rn func(args ...string) (string, error), top, p string, content []byte) (string, error) {
+// approvals that exist archived alone go through it, bounded by TopeListado
+// in a process group of its own: past it the group dies (a filter and its
+// children) and it is errSinRespuesta (finding 581328).
+func blobComoEn(top, p string, content []byte) (string, error) {
 	f, err := os.CreateTemp("", "hoom-registro-*")
 	if err != nil {
 		return "", err
@@ -369,20 +375,7 @@ func blobComoEn(rn func(args ...string) (string, error), top, p string, content 
 	if err != nil {
 		return "", err
 	}
-	return rn("-C", top, "hash-object", "--path="+p, "--", f.Name())
-}
-
-// blobGit is the id git's blob hasher gives content (git hash-object): the
-// identity of a file in the fingerprint, in sha1 or, with conSHA256, in the
-// sha256 of a repository of that object format.
-func blobGit(content []byte, conSHA256 bool) string {
-	h := sha1.New() // nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- el id de blob de un repositorio sha1 es su sha1 (git hash-object): se compara con el de ls-tree, no se firma nada
-	if conSHA256 {
-		h = sha256.New()
-	}
-	fmt.Fprintf(h, "blob %d\x00", len(content))
-	h.Write(content)
-	return hex.EncodeToString(h.Sum(nil))
+	return hashObjectConTope(top, TopeListado, "-C", top, "hash-object", "--path="+p, "--", f.Name())
 }
 
 // dirReal is dir as git runs in it: every symlink resolved left to right,

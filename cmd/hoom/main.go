@@ -22,6 +22,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/agentcmd"
 	"github.com/hoomdev/hoomai/internal/agents"
 	"github.com/hoomdev/hoomai/internal/approval"
+	"github.com/hoomdev/hoomai/internal/archivarcmd"
 	"github.com/hoomdev/hoomai/internal/boardcmd"
 	"github.com/hoomdev/hoomai/internal/checkcmd"
 	"github.com/hoomdev/hoomai/internal/cliargs"
@@ -85,7 +86,8 @@ Comandos:
               lower <metrica> --to <v> --reason "..." la afloja CON registro
   serve       HoomAI Studio: dashboard local embebido en el binario (lectura + acciones con token)
   task        Tareas paralelas aisladas en worktrees: start <slug> | list | done <slug>
-              (done registra hecho_en y commit_final en el item de la tarea)
+              (done registra hecho_en y commit_final en el item de la tarea y, con
+              la rama ya integrada, sella la tarea: hoom archivar)
               | discard <slug> [--yes]: vuelve a HEAD lo sin guardar fuera de .hoom/
   item        La tarjeta como archivo (.hoom/items/<slug>.yaml, viaja en git):
               add "<titulo>" [--tipo t] [--prioridad p] [--riesgo r]
@@ -120,6 +122,11 @@ Comandos:
               la narracion .jsonl de los runs terminados hace mas de --dias
               dias (30 por defecto; el .meta.json queda) y lista lo ajeno de
               .hoom/cache, que nunca borra [--borrar] [--dias <n>] [dir]
+  archivar    Lo cerrado se archiva: los registros commiteados de cada tarjeta
+              en Hecho pasan a su archivo de tarea .hoom/archivo/<AAAA>/<slug>.jsonl
+              y sus sueltos se borran, con prueba de que la lectura da lo mismo;
+              en seco salvo --si; una tarea sin tarjeta se sella nombrandola
+              [<slug>...] [--si] [--json]
   roles       Matriz de enforcement: que puede leer, escribir y ejecutar cada
               rol con cada provider, con que mecanismo y en que categoria
               (ENFORCED|POST-VERIFIED|BEST-EFFORT|UNSUPPORTED)
@@ -317,6 +324,8 @@ func main() {
 		err = cmdCosto(args)
 	case "gc":
 		err = cmdGc(args)
+	case "archivar":
+		err = cmdArchivar(args)
 	case "roles":
 		err = cmdRoles(args)
 	case "context":
@@ -1188,6 +1197,27 @@ func cmdGc(args []string) error {
 		return err
 	}
 	exit, err := gccmd.Run(opt, time.Now(), os.Stdout, os.Stderr)
+	if err != nil {
+		return err
+	}
+	if exit != 0 {
+		os.Exit(exit)
+	}
+	return nil
+}
+
+// cmdArchivar is `hoom archivar` (lo-cerrado-se-archiva): it owns its exit
+// code, 1 when it refuses or a sealing fails.
+func cmdArchivar(args []string) error {
+	opt, err := archivarcmd.ParseArgs(args)
+	if errors.Is(err, cliargs.ErrHelp) {
+		fmt.Println(archivarcmd.UsageText)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	exit, err := archivarcmd.Run(".", opt, time.Now(), os.Stdout, os.Stderr)
 	if err != nil {
 		return err
 	}
