@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261203T144712_a82bdd",
-  "as": "corregido",
-  "evidence": "Corregido en 0f0b5bc (writer, run 20261203T145305_0a476c). internal/gccmd/gccmd.go: pesoDe recibe un callback de fallo y ajenasDeCache escribe en stderr \"no se pudo medir \u003cruta\u003e: \u003cerror\u003e\" por cada parte de un directorio ajeno que no puede abrir, listar o leer (y por pasar de 64 niveles), asi un tamano parcial no pasa por el entero; la salida de stdout del spec no cambia. Regresion: internal/gccmd/gccmd_test.go TestHallazgo_a82bdd_AjenoQueNoSeMideSeAvisa (pasa). Reproduccion del orquestador: .hoom/cache/privado con un archivo de 8192 bytes y chmod 000; el binario de 2e843a2 imprime \"ajeno .hoom/cache/privado 0B\" con stderr vacio; el de 0f0b5bc agrega en stderr \"no se pudo medir .hoom/cache/privado: permission denied\". Veredicto de la correccion 2026-12-03T14-56-19Z_47265f1d: todo en verde salvo findings_open.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-03T14:58:10.932832Z"
-}

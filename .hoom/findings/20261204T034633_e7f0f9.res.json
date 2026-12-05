@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T034633_e7f0f9",
-  "as": "corregido",
-  "evidence": "Requisito de la spec lo-cerrado-se-archiva (seccion Guardar lo sellado, CA-870), corregido en internal/itemcmd/traslado.go: guardar commitea en un solo commit el archivo de tarea con los borrados de los sueltos trasladados y git status --porcelain queda vacio. Reproducido con los tests del test-writer de la spec lo-cerrado-se-archiva copiados sobre 37e6c04 (main) y sobre 820fbcc (rama hoom/lo-cerrado-se-archiva, PR 126), go test -count=1 -v. TestCA870_GuardarCommiteaLoSellado pasa en 820fbcc; en 37e6c04 falla ya en el fixture (task done sella: 0) porque main no sella, asi que en main el test no llega al bug: la correccion se apoya en el test en verde de la rama.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-05T04:21:47.590217Z"
-}

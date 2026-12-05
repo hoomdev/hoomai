@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T024428_2e32e2",
-  "as": "corregido",
-  "evidence": "Corregido en 3966552 (writer, ronda 1): movidoAlArchivo recibe el commit y solo suprime el borrado de un registro que un archivo de tarea del MISMO commit contiene. Reproducido por el orquestador: TestHallazgo_2e32e2 (A,D,A y archivar la vigente) falla en 41ee825 y pasa en 3966552.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-04T03:40:44.431397Z"
-}

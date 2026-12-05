@@ -1,7 +1,0 @@
-{
-  "finding_id": "20261204T034622_d0bcab",
-  "as": "corregido",
-  "evidence": "Requisito de la spec lo-cerrado-se-archiva (CA-873), corregido en internal/boardcmd/timeline.go: el borrado de un suelto es traslado, y no entra en la linea de tiempo, si el arbol de ese commit lo tiene archivado con los mismos bytes en cualquier archivo de tarea. Reproducido con los tests del test-writer de la spec lo-cerrado-se-archiva copiados sobre 37e6c04 (main) y sobre 820fbcc (rama hoom/lo-cerrado-se-archiva, PR 126), go test -count=1 -v. TestCA873_AprobacionCopiadaYDespuesBorrada, TestCA873_TodoCopiadoYBorradoEnCommitsSiguientes y TestCA873_ArchivoDeTareaRenombradoDespuesDelSellado fallan en 37e6c04 (TimelineFor cambia: el bug del hallazgo) y pasan en 820fbcc; los dos casos que siguen entrando pasan en ambos.",
-  "author": "orquestador@claude",
-  "resolved_at": "2026-12-05T04:21:47.612255Z"
-}
