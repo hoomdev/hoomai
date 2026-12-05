@@ -41,9 +41,9 @@ const Dir = "archivo"
 // Carpetas are the directories under .hoom/ whose records a task file holds.
 var Carpetas = []string{"findings", "verdicts", "reviews", "approvals"}
 
-// maxArchivo caps one task file: it is read whole, and one past the cap is
-// unreadable (Lectura.Ilegibles), never cut.
-const maxArchivo = 1 << 30
+// MaxArchivo caps one task file, on disk or in HEAD: it is read whole, and
+// one past the cap is unreadable (Lectura.Ilegibles), never cut.
+const MaxArchivo = 1 << 30
 
 var (
 	anioRe   = regexp.MustCompile(`^[0-9]{4}$`)
@@ -159,7 +159,7 @@ func (a *Archivados) leerAnio(r *os.Root, anio, rel string) {
 			continue
 		}
 		frel := rel + "/" + e.Name()
-		raw, err := hoomfs.LeerRegularEn(sub, e.Name(), maxArchivo)
+		raw, err := hoomfs.LeerRegularEn(sub, e.Name(), MaxArchivo)
 		if err != nil {
 			a.Ilegibles = append(a.Ilegibles, fmt.Sprintf("archivo ilegible %s: %v", frel, err))
 			continue

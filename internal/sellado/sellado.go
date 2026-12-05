@@ -380,7 +380,7 @@ func enHeadCon(root, prefijo string, rutas []string) (map[string][]byte, error) 
 			pedir = append(pedir, "HEAD:"+prefijo+r)
 		}
 	}
-	blobs, err := catFile(root, pedir)
+	blobs, err := catFile(root, pedir, maxRegistro)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +404,9 @@ func LineasEnHead(root string) ([]archivo.Linea, error) {
 	for _, e := range strings.Split(ls, "\x00") {
 		meta, p, ok := strings.Cut(e, "\t")
 		campos := strings.Fields(meta)
-		if !ok || len(campos) != 3 || campos[1] != "blob" {
+		// only a regular file, as archivo.Leer reads it: a symbolic link
+		// (120000) holds its target, not a task file (finding 7437e8)
+		if !ok || len(campos) != 3 || campos[1] != "blob" || (campos[0] != "100644" && campos[0] != "100755") {
 			continue
 		}
 		partes := strings.Split(strings.TrimPrefix(p, ".hoom/"+archivo.Dir+"/"), "/")
@@ -412,7 +414,7 @@ func LineasEnHead(root string) ([]archivo.Linea, error) {
 			oids = append(oids, campos[2])
 		}
 	}
-	blobs, err := catFile(root, oids)
+	blobs, err := catFile(root, oids, archivo.MaxArchivo) // findings 848003 and 6ba62c
 	if err != nil {
 		return nil, err
 	}
@@ -430,7 +432,8 @@ func LineasEnHead(root string) ([]archivo.Linea, error) {
 
 // catFile are the blobs git cat-file --batch gives for each object of
 // pedir, by the object as asked; one missing (or not a blob) is not there.
-func catFile(root string, pedir []string) (map[string][]byte, error) {
+// One of more than max bytes is an error.
+func catFile(root string, pedir []string, max int64) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	if len(pedir) == 0 {
 		return out, nil
@@ -454,7 +457,7 @@ func catFile(root string, pedir []string) (map[string][]byte, error) {
 			continue // missing (or ambiguous)
 		}
 		n, err := strconv.ParseInt(campos[2], 10, 64)
-		if err != nil || n < 0 || n > maxRegistro {
+		if err != nil || n < 0 || n > max {
 			return nil, fmt.Errorf("git cat-file --batch: tamano %q de %s", campos[2], p)
 		}
 		buf := make([]byte, n+1)
