@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T180323_848003",
+  "as": "corregido",
+  "evidence": "Corregido en 77e185f: catFile recibe su tope y LineasEnHead lee los archivos de tarea de HEAD hasta archivo.MaxArchivo (1 GiB, constante unica exportada de internal/archivo); los registros sueltos siguen con maxRegistro. Reproducido: TestHallazgo848003_ArchivoDeHeadDeMasDe256MiB (cmd/hoom/lo_cerrado_se_archiva_hallazgos_test.go, archivo de tarea valido de mas de 256 MiB en HEAD) falla con el codigo de e94f1ae (guardar sale 1) y pasa con 77e185f (go test -count=1 -run TestHallazgo848003 ./cmd/hoom).",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-05T03:53:39.406561Z"
+}

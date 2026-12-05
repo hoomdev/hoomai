@@ -1,0 +1,7 @@
+{
+  "finding_id": "20261204T180402_7437e8",
+  "as": "corregido",
+  "evidence": "Corregido en 77e185f: LineasEnHead solo toma entradas de ls-tree con modo 100644/100755 (internal/sellado/sellado.go:407-410). Reproducido: TestHallazgo7437e8_UnEnlaceDeHeadNoRespaldaUnSuelto (cmd/hoom/lo_cerrado_se_archiva_hallazgos_test.go) falla con el codigo de e94f1ae (guardar commitea el borrado respaldado solo por un enlace de HEAD) y pasa con 77e185f (go test -count=1 -run TestHallazgo7437e8 ./cmd/hoom).",
+  "author": "orquestador@claude",
+  "resolved_at": "2026-12-05T03:53:39.397559Z"
+}
