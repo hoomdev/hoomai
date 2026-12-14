@@ -1,0 +1,121 @@
+{
+  "schema": "hoom.verdict/v1",
+  "id": "2026-12-05T21-51-29Z_d9ca2419",
+  "created_at": "2026-12-05T21:51:29.432166Z",
+  "project": "hoomai",
+  "profile": "go",
+  "policy": "strict",
+  "git": {
+    "is_repo": true,
+    "commit": "6f3458fe6e20",
+    "branch": "sellado-historico",
+    "dirty": false,
+    "base": "main",
+    "change_fingerprint": "511f80e734255106",
+    "insertions": 2451,
+    "deletions": 74011
+  },
+  "gates": [
+    {
+      "name": "findings_open",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "exit_code": 0,
+      "duration_ms": 681,
+      "notes": "0 abiertos que bloquean (block_on: high) · alcance: todos los hallazgos · no bloquean: 64 medium, 62 low"
+    },
+    {
+      "name": "build",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go build ./...",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "reutilizado de 2026-12-05T20-43-55Z_e3553808 (misma huella)",
+      "reused_from": "2026-12-05T20-43-55Z_e3553808"
+    },
+    {
+      "name": "lint",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "golangci-lint run ./...",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "output_tail": "0 issues.",
+      "notes": "reutilizado de 2026-12-05T20-43-55Z_e3553808 (misma huella)",
+      "reused_from": "2026-12-05T20-43-55Z_e3553808"
+    },
+    {
+      "name": "static",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "go vet ./...",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "reutilizado de 2026-12-05T20-43-55Z_e3553808 (misma huella)",
+      "reused_from": "2026-12-05T20-43-55Z_e3553808"
+    },
+    {
+      "name": "security",
+      "required": true,
+      "status": "pass",
+      "scope": "full",
+      "command": "sh .hoom/semgrep/gate.sh",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "reutilizado de 2026-12-05T20-43-55Z_e3553808 (misma huella)",
+      "reused_from": "2026-12-05T20-43-55Z_e3553808"
+    },
+    {
+      "name": "arch",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "notes": "Opcional: arch-go con arch-go.yml (reglas de dependencias entre paquetes)."
+    },
+    {
+      "name": "test",
+      "required": true,
+      "status": "fail",
+      "scope": "full",
+      "command": "go test -race -timeout 20m ./...",
+      "exit_code": 1,
+      "duration_ms": 1208743,
+      "output_tail": "...[truncado]...\nnal/approval\t6.812s\n?   \tgithub.com/hoomdev/hoomai/internal/archivarcmd\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/archivo\t2.691s\nok  \tgithub.com/hoomdev/hoomai/internal/boardcmd\t933.027s\nok  \tgithub.com/hoomdev/hoomai/internal/carreratest\t1.292s\nok  \tgithub.com/hoomdev/hoomai/internal/checkcmd\t7.834s\nok  \tgithub.com/hoomdev/hoomai/internal/cierretmuxtest\t1.204s\nok  \tgithub.com/hoomdev/hoomai/internal/cliargs\t1.219s\nok  \tgithub.com/hoomdev/hoomai/internal/cockpitcmd\t40.317s\nok  \tgithub.com/hoomdev/hoomai/internal/contextcmd\t1.541s\nok  \tgithub.com/hoomdev/hoomai/internal/costcmd\t10.001s\nok  \tgithub.com/hoomdev/hoomai/internal/encierro\t1.253s\nok  \tgithub.com/hoomdev/hoomai/internal/entorno\t21.708s\nok  \tgithub.com/hoomdev/hoomai/internal/envelope\t117.098s\nok  \tgithub.com/hoomdev/hoomai/internal/filesearch\t1.547s\nok  \tgithub.com/hoomdev/hoomai/internal/finding\t59.115s\nok  \tgithub.com/hoomdev/hoomai/internal/gates\t93.134s\nok  \tgithub.com/hoomdev/hoomai/internal/gccmd\t1.171s\n?   \tgithub.com/hoomdev/hoomai/internal/gitajeno\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/gittest\t5.440s\nok  \tgithub.com/hoomdev/hoomai/internal/gitx\t99.391s\n--- FAIL: TestHallazgoc1ec5c_UnGitignoreCreadoQueNoSePudoEscribirNoQuedaAMedias (3.06s)\n    --- FAIL: TestHallazgoc1ec5c_UnGitignoreCreadoQueNoSePudoEscribirNoQuedaAMedias/con_una_linea_ajena (1.02s)\n        verify_en_el_entorno_hallazgos_unix_test.go:154: c1ec5c: con una linea ajena: la escritura cortada es un error, sin agregar nada: agregadas=1 fallo=false\n            === RUN   TestHallazgoc1ec5c_UnGitignoreCreadoQueNoSePudoEscribirNoQuedaAMedias\n                verify_en_el_entorno_hallazgos_unix_test.go:221: EnsureIgnoredFiles: [\"local.yaml\"] \u003cnil\u003e\n            C1EC5C-INFORME agregadas=1 fallo=false\n            --- PASS: TestHallazgoc1ec5c_UnGitignoreCreadoQueNoSePudoEscribirNoQuedaAMedias (0.00s)\n            PASS\n        verify_en_el_entorno_hallazgos_unix_test.go:161: c1ec5c: con una linea ajena: con bytes ajenos el archivo queda \"secret.env\\nloca\": \"secret.env\\nlocal.yaml\\n\" \u003cnil\u003e\nFAIL\nFAIL\tgithub.com/hoomdev/hoomai/internal/hoomfs\t49.572s\nok  \tgithub.com/hoomdev/hoomai/internal/initcmd\t6.577s\nok  \tgithub.com/hoomdev/hoomai/internal/isolate\t8.211s\nok  \tgithub.com/hoomdev/hoomai/internal/item\t85.756s\nok  \tgithub.com/hoomdev/hoomai/internal/itemcmd\t392.944s\nok  \tgithub.com/hoomdev/hoomai/internal/lanzar\t26.473s\n?   \tgithub.com/hoomdev/hoomai/internal/live\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/manifest\t5.193s\n?   \tgithub.com/hoomdev/hoomai/internal/materialgit\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/modelos\t1.176s\nok  \tgithub.com/hoomdev/hoomai/internal/pilotocmd\t480.794s\n?   \tgithub.com/hoomdev/hoomai/internal/procesos\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/profiles\t3.048s\nok  \tgithub.com/hoomdev/hoomai/internal/providers\t6.206s\nok  \tgithub.com/hoomdev/hoomai/internal/ratchet\t2.948s\nok  \tgithub.com/hoomdev/hoomai/internal/report\t1.281s\nok  \tgithub.com/hoomdev/hoomai/internal/reviewcmd\t1132.306s\nok  \tgithub.com/hoomdev/hoomai/internal/riesgo\t9.652s\nok  \tgithub.com/hoomdev/hoomai/internal/rolescmd\t2.191s\nok  \tgithub.com/hoomdev/hoomai/internal/runcmd\t216.214s\n?   \tgithub.com/hoomdev/hoomai/internal/runningtest\t[no test files]\n?   \tgithub.com/hoomdev/hoomai/internal/sellado\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/servecmd\t705.177s\nok  \tgithub.com/hoomdev/hoomai/internal/spec\t2.661s\nok  \tgithub.com/hoomdev/hoomai/internal/statuscmd\t38.608s\nok  \tgithub.com/hoomdev/hoomai/internal/tablero\t527.170s\nok  \tgithub.com/hoomdev/hoomai/internal/tarjetacmd\t847.175s\n?   \tgithub.com/hoomdev/hoomai/internal/tarjetas\t[no test files]\nok  \tgithub.com/hoomdev/hoomai/internal/taskcmd\t313.020s\nok  \tgithub.com/hoomdev/hoomai/internal/valores\t1.180s\nok  \tgithub.com/hoomdev/hoomai/internal/verdict\t11.162s\nok  \tgithub.com/hoomdev/hoomai/internal/verifycmd\t194.566s\n?   \tgithub.com/hoomdev/hoomai/internal/worktreetest\t[no test files]\nFAIL"
+    },
+    {
+      "name": "mutation",
+      "required": false,
+      "status": "absent",
+      "scope": "none",
+      "exit_code": 0,
+      "duration_ms": 0,
+      "partial": "Gremlins es menos maduro que Infection/Pitest y no soporta scoping por diff nativo.",
+      "notes": "Cobertura parcial DECLARADA. Correr acotado por paquete cuando sea posible."
+    }
+  ],
+  "summary": {
+    "pass": 5,
+    "fail": 1,
+    "error": 0,
+    "absent": 2,
+    "skipped": 0
+  },
+  "verdict": "red",
+  "riesgo": {
+    "declarado": "normal",
+    "efectivo": "normal",
+    "motivo": "sin tarjeta: riesgo normal"
+  },
+  "tamano": {
+    "producto": 0,
+    "pruebas": 0,
+    "hoom": 76462
+  }
+}
