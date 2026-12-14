@@ -128,6 +128,11 @@ type Item struct {
 	// moves the card by itself: the board puts the card in Hecho while that
 	// evidence still holds (historia-en-el-tablero).
 	Historico string `yaml:"historico,omitempty" json:"historico,omitempty"`
+	// DependeDe lists slugs of items that should reach Hecho before this card
+	// starts. Pure metadata computed deterministically by the board (0 tokens).
+	DependeDe []string `yaml:"depende_de,omitempty" json:"depende_de,omitempty"`
+	// Padre optionally names the parent item slug this subtask was split from.
+	Padre string `yaml:"padre,omitempty" json:"padre,omitempty"`
 }
 
 // MarshalJSON emits the item with its riesgo left out when it is
@@ -191,6 +196,8 @@ type Draft struct {
 	// Historico: only `hoom item backfill` sets it (no flag of `item add`
 	// does).
 	Historico string
+	DependeDe []string
+	Padre     string
 }
 
 // ErrExists is wrapped by Add when the item's file is already there.
@@ -298,7 +305,48 @@ func Validate(d Draft) (Draft, error) {
 	if d.Historico != "" && !historicoValido(d.Historico) {
 		return d, fmt.Errorf("historico %q no es 'veredicto <id>' ni '%s'", d.Historico, HistoricoHallazgos)
 	}
+	deps, err := validarDependencias(d.Slug, d.DependeDe)
+	if err != nil {
+		return d, err
+	}
+	d.DependeDe = deps
+	d.Padre = strings.TrimSpace(d.Padre)
+	if d.Padre != "" {
+		if !ValidSlug(d.Padre) {
+			return d, fmt.Errorf("padre invalido %q: minusculas, numeros y guiones", d.Padre)
+		}
+		if d.Padre == d.Slug {
+			return d, fmt.Errorf("una tarjeta no puede ser padre de si misma (%s)", d.Slug)
+		}
+	}
 	return d, nil
+}
+
+// validarDependencias normalizes, deduplicates and validates slugs of
+// depende_de, refusing invalid slugs and self-dependencies.
+func validarDependencias(slug string, raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range raw {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if !ValidSlug(s) {
+			return nil, fmt.Errorf("depende_de invalido %q: minusculas, numeros y guiones", s)
+		}
+		if s == slug {
+			return nil, fmt.Errorf("una tarjeta no puede depender de si misma (%s)", slug)
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // historicoValido says whether s is one of the two shapes of Historico.
@@ -318,7 +366,7 @@ func Add(root string, d Draft) (Item, error) {
 		Slug: d.Slug, Titulo: d.Titulo, Tipo: d.Tipo, Prioridad: d.Prioridad, Riesgo: riesgoONormal(d.Riesgo),
 		Pedido: strings.TrimSpace(d.Pedido), CreadoPor: gitx.Identity(root),
 		CreadoEn: time.Now().UTC().Truncate(time.Second), PresupuestoUSD: d.PresupuestoUSD,
-		Auto: d.Auto, Historico: d.Historico,
+		Auto: d.Auto, Historico: d.Historico, DependeDe: d.DependeDe, Padre: d.Padre,
 	}
 	raw, err := encode(it)
 	if err != nil {
@@ -346,7 +394,7 @@ func finitePositive(v float64) bool { return v > 0 && !math.IsInf(v, 1) }
 // tope_por and tope_en go after riesgo_en.
 var claves = []string{"titulo", "tipo", "prioridad", "riesgo", "riesgo_por", "riesgo_en",
 	"tope_palabras", "tope_criterios", "tope_motivo", "tope_por", "tope_en", "pedido", "creado_por", "creado_en",
-	"presupuesto_usd", "hecho_en", "commit_final", "sesiones", "auto", "historico"}
+	"presupuesto_usd", "hecho_en", "commit_final", "sesiones", "auto", "historico", "depende_de", "padre"}
 
 // Parse reads an item's bytes strictly: an unknown key, a missing required
 // field or a value outside its vocabulary is an error. The optional key
@@ -408,6 +456,20 @@ func Parse(slug string, raw []byte) (Item, error) {
 		return Item{}, fmt.Errorf("auto %q fuera del vocabulario (%s)", it.Auto, strings.Join(Autos, ", "))
 	case it.Historico != "" && !historicoValido(it.Historico):
 		return Item{}, fmt.Errorf("historico %q no es 'veredicto <id>' ni '%s'", it.Historico, HistoricoHallazgos)
+	}
+	deps, err := validarDependencias(slug, it.DependeDe)
+	if err != nil {
+		return Item{}, err
+	}
+	it.DependeDe = deps
+	it.Padre = strings.TrimSpace(it.Padre)
+	if it.Padre != "" {
+		if !ValidSlug(it.Padre) {
+			return Item{}, fmt.Errorf("padre invalido %q: minusculas, numeros y guiones", it.Padre)
+		}
+		if it.Padre == slug {
+			return Item{}, fmt.Errorf("una tarjeta no puede ser padre de si misma (%s)", slug)
+		}
 	}
 	for i, s := range it.Sesiones {
 		switch {
@@ -605,6 +667,10 @@ type Cambios struct {
 	TopePalabras  *int
 	TopeCriterios *int
 	TopeMotivo    *string
+	// DependeDe replaces depende_de when non-nil (empty slice clears it).
+	DependeDe *[]string
+	// Padre replaces padre when non-nil ("" clears it).
+	Padre *string
 }
 
 // ErrTopeSinMotivo (proporcion-por-riesgo) is Cambiar's refusal of a tope
@@ -669,6 +735,25 @@ func Cambiar(root, slug string, c Cambios) (antes, despues Item, cambio bool, er
 	if !ValidSlug(slug) {
 		return Item{}, Item{}, false, fmt.Errorf("slug invalido %q", slug)
 	}
+	var depsNorm []string
+	if c.DependeDe != nil {
+		var err error
+		depsNorm, err = validarDependencias(slug, *c.DependeDe)
+		if err != nil {
+			return Item{}, Item{}, false, err
+		}
+	}
+	if c.Padre != nil {
+		p := strings.TrimSpace(*c.Padre)
+		if p != "" {
+			if !ValidSlug(p) {
+				return Item{}, Item{}, false, fmt.Errorf("padre invalido %q: minusculas, numeros y guiones", p)
+			}
+			if p == slug {
+				return Item{}, Item{}, false, fmt.Errorf("una tarjeta no puede ser padre de si misma (%s)", slug)
+			}
+		}
+	}
 	noExiste := fmt.Errorf("no existe el item %q: %w", slug, os.ErrNotExist)
 	if _, err := os.Stat(Path(root, slug)); err != nil {
 		if os.IsNotExist(err) {
@@ -707,8 +792,21 @@ func Cambiar(root, slug string, c Cambios) (antes, despues Item, cambio bool, er
 			en := time.Now().UTC().Truncate(time.Second)
 			nuevo.TopePor, nuevo.TopeEn = gitx.Identity(root), &en
 		}
+		depsCambian := false
+		if c.DependeDe != nil && !mismaLista(nuevo.DependeDe, depsNorm) {
+			nuevo.DependeDe = depsNorm
+			depsCambian = true
+		}
+		padreCambia := false
+		if c.Padre != nil {
+			p := strings.TrimSpace(*c.Padre)
+			if p != nuevo.Padre {
+				nuevo.Padre = p
+				padreCambia = true
+			}
+		}
 		despues = nuevo
-		if !topeCambia && nuevo.Riesgo == antes.Riesgo && nuevo.Auto == antes.Auto && mismoPresupuesto(nuevo.PresupuestoUSD, antes.PresupuestoUSD) {
+		if !topeCambia && !depsCambian && !padreCambia && nuevo.Riesgo == antes.Riesgo && nuevo.Auto == antes.Auto && mismoPresupuesto(nuevo.PresupuestoUSD, antes.PresupuestoUSD) {
 			return false
 		}
 		*it = nuevo
@@ -791,6 +889,18 @@ func mismoPresupuesto(a, b *float64) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+func mismaLista(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // update is the one read-modify-write of an item, under the item's lock

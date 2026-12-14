@@ -260,6 +260,8 @@ func (m *Modelo) fraseCaja(c *boardcmd.Card, g Grupo, p paso) string {
 	id := ""
 	if p.act != nil {
 		id = p.act.ID
+	} else if c.Preguntas != nil && c.Preguntas.Esperando() {
+		id = boardcmd.ActResponder
 	}
 	return boardcmd.FraseDe(c, string(g), id, m.piel())
 }

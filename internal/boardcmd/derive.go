@@ -11,6 +11,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/approval"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
+	"github.com/hoomdev/hoomai/internal/preguntas"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/runcmd"
@@ -27,12 +28,13 @@ const pedidoHint = `"<pedido>"`
 // own (ev.Now), no git — the same Evidence always gives the same Card.
 func Derive(ev Evidence) Card {
 	c := Card{
-		Slug:     ev.Item.Slug,
-		Item:     ev.Item,
-		Evidence: meter(ev),
-		Unsynced: porRuta(ev.Uncommitted),
-		Spend:    spend(ev),
-		Red:      red(ev),
+		Slug:      ev.Item.Slug,
+		Item:      ev.Item,
+		Evidence:  meter(ev),
+		Unsynced:  porRuta(ev.Uncommitted),
+		Spend:     spend(ev),
+		Red:       red(ev),
+		Preguntas: ev.Preguntas,
 	}
 	if c.Red != nil {
 		c.Red.Esperado = rojoEsperadoDe(ev)
@@ -54,6 +56,20 @@ func Derive(ev Evidence) Card {
 			c.ColumnName = col.Name
 			c.WaitingHuman = col.Human
 		}
+	}
+	if c.Column != ColHecho && ev.Preguntas != nil && ev.Preguntas.Esperando() {
+		c.WaitingHuman = true
+		n := ev.Preguntas.Pendientes()
+		switch {
+		case n == 1:
+			c.Plain = "espera tu respuesta a 1 pregunta de diseno"
+		case n > 1:
+			c.Plain = fmt.Sprintf("espera tus respuestas a %d preguntas de diseno", n)
+		default:
+			c.Plain = "espera tu decision sobre subtareas propuestas"
+		}
+		c.Next = "hoom preguntas responder " + ev.Item.Slug
+		c.Missing = append([]string{"preguntas de diseno pendientes: " + preguntas.RelPath(ev.Item.Slug)}, c.Missing...)
 	}
 	c.NeedsDecision = c.WaitingHuman || c.Interrupted != nil
 	c.Meter = meterOf(ev, c.Column, c.Evidence)

@@ -20,6 +20,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/live"
 	"github.com/hoomdev/hoomai/internal/manifest"
+	"github.com/hoomdev/hoomai/internal/preguntas"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/riesgo"
@@ -61,6 +62,7 @@ func build(g *gatherer) (Board, error) {
 			}
 		}
 	}
+	resolverDependencias(&b)
 	// every source of the project is read even without cards: a board that
 	// never looked cannot say it could not (finding d0d331)
 	g.sondearFuentes(root)
@@ -106,7 +108,74 @@ func CardFor(root, base, blockOn, slug string, now time.Time) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	return Derive(Gather(root, base, blockOn, it, now)), nil
+	g := newGatherer(root, base, blockOn, now)
+	c := Derive(g.gather(it))
+	c.Dependencias = dependenciasDeCard(g, it)
+	return c, nil
+}
+
+// resolverDependencias fills Card.Dependencias for every card in b that
+// declares depende_de, purely in memory from which slugs reached ColHecho.
+func resolverDependencias(b *Board) {
+	hechas := map[string]bool{}
+	for _, col := range b.Columns {
+		if col.ID != ColHecho {
+			continue
+		}
+		for _, c := range col.Cards {
+			hechas[c.Slug] = true
+		}
+	}
+	for i := range b.Columns {
+		for j := range b.Columns[i].Cards {
+			c := &b.Columns[i].Cards[j]
+			if len(c.Item.DependeDe) == 0 {
+				continue
+			}
+			faltan := []string{}
+			for _, dep := range c.Item.DependeDe {
+				if !hechas[dep] {
+					faltan = append(faltan, dep)
+				}
+			}
+			c.Dependencias = &Dependencias{
+				Todas:  append([]string{}, c.Item.DependeDe...),
+				Faltan: faltan,
+				Lista:  len(faltan) == 0,
+			}
+		}
+	}
+}
+
+// dependenciasDeCard computes Dependencias for a single CardFor lookup without
+// recursing into transitive dependencies (a dependency only needs to know if
+// it reached ColHecho).
+func dependenciasDeCard(g *gatherer, it item.Item) *Dependencias {
+	if len(it.DependeDe) == 0 {
+		return nil
+	}
+	faltan := []string{}
+	for _, dep := range it.DependeDe {
+		dit, err := item.Load(g.root, dep)
+		if err != nil {
+			faltan = append(faltan, dep)
+			continue
+		}
+		if dit.HechoEn != nil {
+			continue
+		}
+		if dit.Historico != "" {
+			if Derive(g.gather(dit)).Column == ColHecho {
+				continue
+			}
+		}
+		faltan = append(faltan, dep)
+	}
+	return &Dependencias{
+		Todas:  append([]string{}, it.DependeDe...),
+		Faltan: faltan,
+		Lista:  len(faltan) == 0,
+	}
 }
 
 // loadItem is how the board says an item cannot be shown: one message for
@@ -720,6 +789,10 @@ func (g *gatherer) gatherIn(it item.Item) (Evidence, string, *tree) {
 		if err == nil && ev.Approval != approval.StatusApproved {
 			ev.LintIssues = append(ev.LintIssues, g.lineasDelTope(dir, specAbs)...)
 		}
+	}
+	if doc, ok, perr := preguntas.Load(dir, s); ok && perr == nil {
+		d := doc
+		ev.Preguntas = &d
 	}
 
 	// the card's verdicts: complete, bound to its spec

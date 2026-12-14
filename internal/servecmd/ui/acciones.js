@@ -44,6 +44,7 @@ const ACC_LABEL = {
   "descartar": "Descartar cambios",
   "sesion": "Abrir sesión",
   "terminal": "Ver terminal",
+  "responder": "Responder preguntas",
 };
 
 function etiquetaAccion(a) {
@@ -144,6 +145,7 @@ function abrirAccion(c, a) {
     case "guardar": return dialogoGuardar(c, a);
     case "descartar": return dialogoDescartar(c, a);
     case "sesion": return dialogoSesion(c, a);
+    case "responder": return dialogoResponder(c);
   }
 }
 
@@ -220,11 +222,18 @@ function dialogoRol(c, a) {
       <input id="acc-budget" type="number" min="0" step="0.1" value="${a.budget_usd != null ? esc(String(a.budget_usd)) : ""}" placeholder="vacío: sin tope"></div>
     <div class="aviso" id="acc-budgetnote"></div>
     <div class="hint" id="acc-timeout">${esc(tiempoLimite(a.timeout_s, a.origen))}</div>
-    ${revision ? "" : `<div class="fld"><label for="acc-pedido">Pedido</label><textarea id="acc-pedido"${fijo ? " readonly" : ""}>${esc(a.pedido)}</textarea></div>`}`;
+    ${revision ? `<div class="fld"><label for="acc-lens">Lente de revisión</label>
+      <select id="acc-lens">
+        <option value="">Automático según riesgo</option>
+        <option value="risk">Solo risk</option>
+        <option value="reliability">Solo reliability</option>
+        <option value="resilience">Solo resilience</option>
+        <option value="readability">Solo readability</option>
+      </select></div>` : `<div class="fld"><label for="acc-pedido">Pedido</label><textarea id="acc-pedido"${fijo ? " readonly" : ""}>${esc(a.pedido)}</textarea></div>`}`;
   dialogo(`${etiquetaAccion(a)} · ${c.item.titulo}`, html, async () => {
     const budget = $("acc-budget");
     const valor = budget.disabled || budget.value.trim() === "" ? null : Number(budget.value);
-    const r = await act(urlTarjeta(c) + "/launch", {
+    const body = {
       action: a.id,
       provider: $("acc-prov").value,
       model: modeloPedido(a, $("acc-prov").value, $("acc-model").value.trim()),
@@ -234,7 +243,9 @@ function dialogoRol(c, a) {
       // lo que el dialogo mostro: si la tarjeta cambio mientras estaba
       // abierto, no se lanza con otros valores (hallazgo faff7c)
       vista: vistaDe(a),
-    });
+    };
+    if (revision && $("acc-lens") && $("acc-lens").value) body.lens = $("acc-lens").value;
+    const r = await act(urlTarjeta(c) + "/launch", body);
     return ACC_NORMAL.empezo(r.role || a.role);
   }, "Lanzar");
   // el nivel de la accion, traducido para el provider que se ve: cambiar de
@@ -375,3 +386,207 @@ async function dialogoSesion(c, a) {
     return QUEDA; // el diálogo ya cambió: queda abierto
   }, "Abrir");
 }
+
+/* ---------- controles tácticos y preguntas de diseño ---------- */
+
+function tarjetaPorSlug(slug) {
+  return tarjetaDe(slug) || (typeof cardAh === "function" ? cardAh(slug) : null);
+}
+
+function refrescarDespues() {
+  if (tb.on && typeof arrancarTablero === "function") arrancarTablero();
+  if (tb.open && typeof pedirDetalle === "function") pedirDetalle(++tb.genD);
+  if (typeof ah !== "undefined") {
+    if (ah.on && typeof pedirAhora === "function") pedirAhora(++ah.gen);
+    if (ah.ficha && typeof pedirFicha === "function") pedirFicha(++ah.genF);
+  }
+}
+
+function splitComas(raw) {
+  return String(raw || "").split(",").map(s => s.trim()).filter(Boolean);
+}
+
+function dialogoNuevaTarjeta(padreSlug) {
+  const titulo = padreSlug ? `Partir tarjeta · nueva subtarea de ${padreSlug}` : "Nueva tarjeta";
+  const html = `
+    <div class="fld"><label for="nt-titulo">Título</label><input id="nt-titulo" placeholder="Ej: Corazones y comentarios en recuerdos"></div>
+    <div class="fld"><label for="nt-slug">Slug (opcional)</label><input id="nt-slug" placeholder="vacío: se deriva del título"></div>
+    <div class="fld"><label for="nt-tipo">Tipo</label><select id="nt-tipo">
+      <option value="feature">feature</option><option value="bug">bug</option><option value="refactor">refactor</option>
+      <option value="seguridad">seguridad</option><option value="docs">docs</option><option value="test">test</option>
+    </select></div>
+    <div class="fld"><label for="nt-prio">Prioridad</label><select id="nt-prio">
+      <option value="media">media</option><option value="alta">alta</option><option value="baja">baja</option>
+    </select></div>
+    <div class="fld"><label for="nt-riesgo">Riesgo (define las lentes de review)</label><select id="nt-riesgo">
+      <option value="normal">normal (1 lente; >400 líneas: 2)</option>
+      <option value="bajo">bajo (1 lente)</option>
+      <option value="alto">alto (4 lentes + medium bloquean)</option>
+    </select></div>
+    <div class="fld"><label for="nt-bud">Presupuesto en USD (opcional)</label><input id="nt-bud" type="number" min="0" step="0.5" placeholder="vacío: sin tope"></div>
+    <div class="fld"><label for="nt-auto">Piloto automático</label><select id="nt-auto">
+      <option value="">manual</option><option value="hasta-humano">hasta-humano (requiere presupuesto)</option>
+    </select></div>
+    <div class="fld"><label for="nt-deps">Depende de (slugs separados por coma)</label><input id="nt-deps" placeholder="ej: app-09, api-18"></div>
+    <div class="fld"><label for="nt-padre">Tarjeta padre (opcional)</label><input id="nt-padre" value="${esc(padreSlug || "")}" placeholder="vacío: tarjeta independiente"></div>
+    <div class="fld"><label for="nt-pedido">Pedido para el arquitecto</label><textarea id="nt-pedido" placeholder="Contexto, referencias al PRD/API o alcance..."></textarea></div>`;
+  dialogo(titulo, html, async () => {
+    const body = {
+      titulo: $("nt-titulo").value.trim(),
+      tipo: $("nt-tipo").value,
+      prioridad: $("nt-prio").value,
+      riesgo: $("nt-riesgo").value,
+      pedido: $("nt-pedido").value.trim(),
+    };
+    if ($("nt-slug").value.trim()) body.slug = $("nt-slug").value.trim();
+    if ($("nt-bud").value.trim() !== "") body.presupuesto_usd = Number($("nt-bud").value);
+    if ($("nt-auto").value) body.auto = $("nt-auto").value;
+    const deps = splitComas($("nt-deps").value);
+    if (deps.length) body.depende_de = deps;
+    if ($("nt-padre").value.trim()) body.padre = $("nt-padre").value.trim();
+    const it = await act("/api/items", body);
+    refrescarDespues();
+    return `Tarjeta creada: ${it.slug}`;
+  }, "Crear tarjeta");
+}
+
+function dialogoAjustar(c) {
+  const it = c.item || {};
+  const rActual = it.riesgo || "normal";
+  const autoActual = it.auto === "hasta-humano" ? "hasta-humano" : "no";
+  const depsActual = (it.depende_de || []).join(", ");
+  const html = `
+    <div class="fld"><label for="aj-riesgo">Riesgo declarado</label><select id="aj-riesgo">
+      <option value="bajo"${rActual === "bajo" ? " selected" : ""}>bajo</option>
+      <option value="normal"${rActual === "normal" ? " selected" : ""}>normal</option>
+      <option value="alto"${rActual === "alto" ? " selected" : ""}>alto (4 lentes)</option>
+    </select></div>
+    <div class="fld"><label for="aj-auto">Piloto automático</label><select id="aj-auto">
+      <option value="no"${autoActual === "no" ? " selected" : ""}>apagado</option>
+      <option value="hasta-humano"${autoActual === "hasta-humano" ? " selected" : ""}>hasta-humano</option>
+    </select></div>
+    <div class="fld"><label for="aj-bud">Presupuesto en USD</label><input id="aj-bud" type="number" min="0" step="0.5" value="${it.presupuesto_usd != null ? esc(String(it.presupuesto_usd)) : ""}" placeholder="sin cambio"></div>
+    <div class="fld"><label for="aj-deps">Depende de (slugs separados por coma)</label><input id="aj-deps" value="${esc(depsActual)}" placeholder="vacío: sin dependencias"></div>
+    <div class="fld"><label for="aj-tp">Tope palabras del spec (opcional; 0 = sin tope)</label><input id="aj-tp" type="number" min="0" value="${it.tope_palabras != null ? esc(String(it.tope_palabras)) : ""}"></div>
+    <div class="fld"><label for="aj-tc">Tope criterios del spec (opcional; 0 = sin tope)</label><input id="aj-tc" type="number" min="0" value="${it.tope_criterios != null ? esc(String(it.tope_criterios)) : ""}"></div>
+    <div class="fld"><label for="aj-mot">Motivo del tope (obligatorio si cambias topes)</label><input id="aj-mot" value="${esc(it.tope_motivo || "")}" placeholder="por qué cambia el tope"></div>`;
+  dialogo(`Ajustar tarjeta · ${it.titulo || c.slug}`, html, async () => {
+    const body = {
+      riesgo: $("aj-riesgo").value,
+      auto: $("aj-auto").value,
+      depende_de: splitComas($("aj-deps").value),
+    };
+    if ($("aj-bud").value.trim() !== "") body.presupuesto_usd = Number($("aj-bud").value);
+    const tp = $("aj-tp").value.trim(), tc = $("aj-tc").value.trim(), mot = $("aj-mot").value.trim();
+    const cambiaTope = (tp !== "" && String(it.tope_palabras ?? "") !== tp) || (tc !== "" && String(it.tope_criterios ?? "") !== tc);
+    if (cambiaTope) {
+      if (tp !== "") body.tope_palabras = Number(tp);
+      if (tc !== "") body.tope_criterios = Number(tc);
+      body.motivo = mot;
+    }
+    await act(urlTarjeta(c) + "/set", body);
+    refrescarDespues();
+    return "Tarjeta actualizada (guardala en git cuando quieras).";
+  }, "Guardar cambios");
+}
+
+function dialogoSubirHallazgo(slug, id) {
+  const html = `
+    <p>Al subir el hallazgo <code>${esc(id)}</code> pasa a ser <b>bloqueante</b>: la tarjeta vuelve a Review para que puedas hacer una ronda focalizada de corrección.</p>
+    <div class="fld"><label for="rh-reason">Motivo (obligatorio)</label><textarea id="rh-reason" placeholder="Ej: deja la sección en Cargando ante 404; conviene corregirlo ahora"></textarea></div>`;
+  dialogo(`Subir hallazgo · ${id}`, html, async () => {
+    const reason = $("rh-reason").value.trim();
+    if (!reason) throw new Error("escribí el motivo para subir el hallazgo");
+    await act(`/api/board/${encodeURIComponent(slug)}/findings/${encodeURIComponent(id)}/raise`, { reason });
+    refrescarDespues();
+    return `Hallazgo ${id} subido: ahora bloquea.`;
+  }, "Subir a bloqueante");
+}
+
+function dialogoResponder(c) {
+  const doc = c.preguntas;
+  if (!doc) {
+    toast("esta tarjeta no tiene preguntas pendientes", "err");
+    return;
+  }
+  const qs = doc.preguntas || [];
+  const subs = doc.subtareas_propuestas || [];
+  const qHtml = qs.map((q, idx) => {
+    const opts = (q.opciones || []).map((o, oi) => {
+      const checked = o === q.recomendada || (!q.recomendada && oi === 0);
+      const rec = o === q.recomendada ? " (Recomendada)" : "";
+      return `<label class="preg-opt"><input type="radio" name="pq-${idx}" value="${esc(o)}"${checked ? " checked" : ""}><span>${esc(o)}${rec}</span></label>`;
+    }).join("");
+    return `<div class="preg-q" data-qid="${esc(q.id)}" data-idx="${idx}">
+      <div><b>${esc(q.id)}</b> · ${esc(q.texto)}</div>
+      ${opts}
+      <input class="pq-otro" placeholder="o escribí otra respuesta personalizada…">
+    </div>`;
+  }).join("");
+  const subHtml = !subs.length ? "" : `<div class="fld"><label>Subtareas propuestas (marcá las que quieras crear ahora)</label>` +
+    subs.map((s, i) => `<label class="preg-opt"><input type="checkbox" class="pq-sub" data-si="${i}"><span><b>${esc(s.titulo)}</b>${s.slug ? ` (<code>${esc(s.slug)}</code>)` : ""}${s.riesgo ? ` · riesgo ${esc(s.riesgo)}` : ""}</span></label>`).join("") +
+    `</div>`;
+  const archAcc = (c.actions || []).find(x => (x.providers || []).length > 0);
+  const provHtml = archAcc && (archAcc.providers || []).length
+    ? `<div class="fld"><label for="pq-prov">Provider para retomar</label><select id="pq-prov">${archAcc.providers.map(p => `<option value="${esc(p.name)}"${p.ok ? "" : " disabled"}${p.default ? " selected" : ""}>${esc(nombreCLI(p.name))}</option>`).join("")}</select></div>`
+    : "";
+  const html = `
+    ${doc.resumen ? `<div class="aviso">${esc(doc.resumen)}</div>` : ""}
+    ${qHtml}
+    ${subHtml}
+    <div class="fld"><label for="pq-nota">Nota opcional para el arquitecto</label><textarea id="pq-nota" placeholder="Aclaraciones o límites extra..."></textarea></div>
+    <label class="preg-opt"><input type="checkbox" id="pq-cont" checked><span>Relanzar al arquitecto enseguida (usa --resume si el caché sigue caliente)</span></label>
+    ${provHtml}`;
+  dialogo(`Responder preguntas · ${c.item.titulo}`, html, async () => {
+    const respuestas = {};
+    for (const el of $("acc-body").querySelectorAll(".preg-q")) {
+      const qid = el.dataset.qid, idx = el.dataset.idx;
+      const otro = el.querySelector(".pq-otro").value.trim();
+      const sel = el.querySelector(`input[name="pq-${idx}"]:checked`);
+      const val = otro || (sel ? sel.value : "");
+      if (!val) throw new Error(`falta elegir respuesta para ${qid}`);
+      respuestas[qid] = val;
+    }
+    for (const cb of $("acc-body").querySelectorAll(".pq-sub:checked")) {
+      const s = subs[Number(cb.dataset.si)];
+      if (!s) continue;
+      const subBody = { titulo: s.titulo, padre: c.slug };
+      if (s.slug) subBody.slug = s.slug;
+      if (s.tipo) subBody.tipo = s.tipo;
+      if (s.prioridad) subBody.prioridad = s.prioridad;
+      if (s.riesgo) subBody.riesgo = s.riesgo;
+      if (s.pedido) subBody.pedido = s.pedido;
+      if ((s.depende_de || []).length) subBody.depende_de = s.depende_de;
+      await act("/api/items", subBody);
+    }
+    const body = {
+      respuestas,
+      nota: $("pq-nota").value.trim(),
+      continuar: $("pq-cont").checked,
+    };
+    if ($("pq-prov") && $("pq-prov").value) body.provider = $("pq-prov").value;
+    const r = await act(urlTarjeta(c) + "/responder", body);
+    refrescarDespues();
+    return r.launch ? "Respuestas guardadas y arquitecto relanzado." : "Respuestas guardadas.";
+  }, "Responder");
+}
+
+document.addEventListener("click", e => {
+  const nt = e.target.closest("[data-nueva-tarjeta]");
+  if (nt) { dialogoNuevaTarjeta(""); return; }
+  const pt = e.target.closest("[data-partir]");
+  if (pt) { dialogoNuevaTarjeta(pt.dataset.partir); return; }
+  const aj = e.target.closest("[data-ajustar]");
+  if (aj) {
+    const c = tarjetaPorSlug(aj.dataset.ajustar);
+    if (c) dialogoAjustar(c);
+    return;
+  }
+  const rs = e.target.closest("[data-raise-id]");
+  if (rs) { dialogoSubirHallazgo(rs.dataset.raiseSlug, rs.dataset.raiseId); return; }
+  const rp = e.target.closest("[data-responder]");
+  if (rp) {
+    const c = tarjetaPorSlug(rp.dataset.responder);
+    if (c) dialogoResponder(c);
+  }
+});

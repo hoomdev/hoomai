@@ -20,6 +20,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/manifest"
+	"github.com/hoomdev/hoomai/internal/preguntas"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/riesgo"
@@ -219,6 +220,9 @@ type Evidence struct {
 	// names still holds it, and why not when it does not.
 	HistoricaSostenida bool
 	HistoricaMotivo    string
+
+	// Preguntas is .hoom/specs/<slug>.preguntas.yaml when present and valid.
+	Preguntas *preguntas.Documento `json:"-"`
 }
 
 // ReviewTail is what changed in the card's tree after a review reached its
@@ -278,6 +282,14 @@ type Card struct {
 	// group, step, phrase, AHORA, SIGUE and path, the rule of `hoom tablero`
 	// resolved once (pelota.go).
 	Pelota Pelota `json:"pelota"`
+
+	// Dependencias is the deterministic readiness of item.DependeDe (0 tokens):
+	// omitted when the item declares no dependencies.
+	Dependencias *Dependencias `json:"dependencias,omitempty"`
+
+	// Preguntas carries structured design questions/answers when
+	// .hoom/specs/<slug>.preguntas.yaml exists. Omitted otherwise.
+	Preguntas *preguntas.Documento `json:"preguntas,omitempty"`
 
 	// PilotActions (autonomia-entre-firmas) are the role actions the pilot
 	// may launch from ANY column, built by Derive exactly like the ones in
@@ -403,6 +415,8 @@ const (
 	// without launching. Outside Review it behaves like any role the column
 	// does not offer, with today's message.
 	ActPedirRefutador = "pedir-refutador"
+	// ActResponder opens the design questions left by a spec-writing role.
+	ActResponder = "responder"
 )
 
 // Action is one thing a person can do with the card now.
@@ -612,6 +626,14 @@ type Spend struct {
 	// RemainingUSD is the budget minus the reported cost (may be negative);
 	// nil without a budget.
 	RemainingUSD *float64 `json:"remaining_usd"`
+}
+
+// Dependencias reports which declared dependencies of a card are already in
+// Hecho and which are still missing. Purely derived from the board's cards.
+type Dependencias struct {
+	Todas  []string `json:"todas"`
+	Faltan []string `json:"faltan"`
+	Lista  bool     `json:"lista"`
 }
 
 // BoardColumn is a column with its cards.

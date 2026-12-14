@@ -548,6 +548,14 @@
   .tj-gate .fail { color: var(--hd-rojo); }
   .tj-gate .esperado { color: var(--hd-amarillo); }
   .tj-gate .otro { color: var(--hd-gris); }
+  .tj-hallazgo { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--hd-borde); border-radius: 6px; background: var(--hd-carbon-900); margin-top: 6px; }
+  .tj-hallazgo-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .preg-box { border: 1px solid var(--hd-amarillo); border-radius: 8px; padding: 10px 12px; background: var(--hd-carbon-900); display: grid; gap: 8px; margin-top: 6px; }
+  .preg-q { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--hd-borde); border-radius: 6px; background: var(--hd-carbon); }
+  .preg-opt { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+  .preg-opt input { width: auto; }
+  .dep-chip { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--hd-borde); color: var(--hd-gris); }
+  .dep-chip.ok { color: var(--hd-verde); border-color: var(--hd-verde); }
   @media (max-width: 760px) {
     .ah-pag { padding: 8px 0 24px; }
     .ah-fila, .tj-cols { grid-template-columns: minmax(0, 1fr); }
@@ -569,6 +577,7 @@
   </nav>
   <span class="spacer"></span>
   <input id="token" type="password" placeholder="token de acciones" autocomplete="off">
+  <button class="act" data-nueva-tarjeta="1">+ Nueva tarjeta</button>
   <button class="act primary" id="btn-verify">Verificar</button>
 </header>
 

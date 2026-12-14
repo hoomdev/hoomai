@@ -194,9 +194,10 @@ var evidencePaths = append([]string{".",
 	":(exclude,glob).hoom/reviews/*.json",   // review records
 	":(exclude,glob).hoom/verdicts/*.json",  // verdicts
 	":(exclude,glob).hoom/archivo/**",       // task files: those same records, archived (lo-archivado-se-lee)
-	":(exclude,glob).hoom/items/*.yaml",     // board items
-	":(exclude,glob).hoom/specs/*.md",       // specs: the reviewed one goes whole in the pedido
-	":(exclude,glob).hoom/intake/**",        // the client's documents, of any kind, the Studio uploads
+	":(exclude,glob).hoom/items/*.yaml",           // board items
+	":(exclude,glob).hoom/specs/*.md",             // specs: the reviewed one goes whole in the pedido
+	":(exclude,glob).hoom/specs/*.preguntas.yaml", // design questions & answers for the architect
+	":(exclude,glob).hoom/intake/**",              // the client's documents, of any kind, the Studio uploads
 	":(exclude,glob).hoom/ratche[t].json",
 	":(exclude,glob).hoom/.gitignor[e]", // hoom completes it on its own
 }, localesExcluidos()...)

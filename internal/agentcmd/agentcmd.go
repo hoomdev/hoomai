@@ -25,6 +25,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/isolate"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/manifest"
+	"github.com/hoomdev/hoomai/internal/preguntas"
 	"github.com/hoomdev/hoomai/internal/profiles"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/runcmd"
@@ -594,6 +595,18 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 	if !role.ReadOnly && len(res.Scope.Delivered()) == 0 {
 		return sinEntrega(w, root, &rec, res, role), nil
 	}
+	// If a spec-writing role left structured unanswered questions instead of
+	// guessing the spec, close cleanly in StatusWaitingAnswers (no verify/check).
+	if role.Scope == agents.ScopeSpecs {
+		if slugPreg, doc, ok, perr := preguntasEntregadas(dir, opt.Task, res.Scope.Delivered()); ok {
+			if perr != nil {
+				return cerrar(w, root, &rec, res, "scope", 1, "preguntas invalidas: "+perr.Error()), nil
+			}
+			if doc.Esperando() {
+				return esperandoRespuestas(w, root, &rec, res, role, slugPreg, doc), nil
+			}
+		}
+	}
 
 	// [N-1/N] verify
 	seguir("verify", steps-1)
@@ -688,6 +701,48 @@ func sinEntrega(w io.Writer, root string, rec *envelope.Record, res Result, role
 	note := fmt.Sprintf("el rol %s escribe y el run no dejo ningun archivo: no hay arbol nuevo que certificar", role.Slug)
 	res.Stage, res.ExitCode, res.Status = "scope", 1, envelope.StatusNoDelivery
 	fmt.Fprintf(w, "hoom agent: SIN ENTREGA - %s\n", note)
+	return registrar(root, rec, res, note)
+}
+
+// preguntasEntregadas checks whether a spec-writing role delivered a
+// .hoom/specs/<slug>.preguntas.yaml file in this run.
+func preguntasEntregadas(dir, task string, delivered []string) (slug string, doc preguntas.Documento, ok bool, err error) {
+	const pre = ".hoom/specs/"
+	const suf = ".preguntas.yaml"
+	for _, p := range delivered {
+		p = filepath.ToSlash(p)
+		if !strings.HasPrefix(p, pre) || !strings.HasSuffix(p, suf) {
+			continue
+		}
+		cand := strings.TrimSuffix(strings.TrimPrefix(p, pre), suf)
+		if cand == "" || strings.Contains(cand, "/") {
+			continue
+		}
+		if task != "" && cand != task {
+			continue
+		}
+		d, exists, lerr := preguntas.Load(dir, cand)
+		if !exists {
+			continue
+		}
+		return cand, d, true, lerr
+	}
+	return "", preguntas.Documento{}, false, nil
+}
+
+// esperandoRespuestas closes a spec-writing envelope cleanly when the role
+// left structured questions waiting for the person's decision.
+func esperandoRespuestas(w io.Writer, root string, rec *envelope.Record, res Result, role agents.Role, slug string, doc preguntas.Documento) Result {
+	n := len(doc.Preguntas)
+	que := fmt.Sprintf("%d preguntas de diseno", n)
+	if n == 1 {
+		que = "1 pregunta de diseno"
+	} else if n == 0 && len(doc.SubtareasPropuestas) > 0 {
+		que = fmt.Sprintf("%d subtareas propuestas", len(doc.SubtareasPropuestas))
+	}
+	note := fmt.Sprintf("el %s dejo %s pendientes: responde desde el tablero o con 'hoom preguntas responder %s'", role.Slug, que, slug)
+	res.Stage, res.ExitCode, res.Status = "preguntas", 0, envelope.StatusWaitingAnswers
+	fmt.Fprintf(w, "hoom agent: ESPERANDO RESPUESTAS - %s\n", note)
 	return registrar(root, rec, res, note)
 }
 

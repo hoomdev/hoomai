@@ -45,6 +45,10 @@ const (
 	// to certify, so there is no verdict — and that is not the same as a red
 	// one.
 	StatusNoDelivery = "sin-entrega"
+	// StatusWaitingAnswers: a spec-writing role (arquitecto, analista) wrote
+	// structured design questions (.hoom/specs/<slug>.preguntas.yaml) and
+	// paused cleanly waiting for the person's answers (max 1 round).
+	StatusWaitingAnswers = "esperando-respuestas"
 )
 
 // DirName is where the records live, under .hoom/.

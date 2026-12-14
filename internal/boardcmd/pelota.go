@@ -202,6 +202,8 @@ func GrupoDe(c *Card) string {
 		return GrupoCorriendo
 	case c.Interrupted != nil || c.Red != nil && !c.Red.Esperado:
 		return GrupoDetenida
+	case c.Preguntas != nil && c.Preguntas.Esperando():
+		return GrupoTeToca
 	case c.Column == ColBacklog:
 		return GrupoEnCola
 	}
@@ -241,6 +243,8 @@ func OrdenPelota(cards []*Card, grupo func(*Card) string) []*Card {
 // Rules 1 to 3 (Hecho, running, interrupted) go before it (PasoDe).
 func AccionDelPaso(c *Card) string {
 	switch {
+	case c.Column != ColHecho && c.Preguntas != nil && c.Preguntas.Esperando():
+		return ActResponder
 	case c.Column == ColTuAprobacion:
 		return ActAprobar
 	case c.Column == ColTuAceptacion:
@@ -248,7 +252,7 @@ func AccionDelPaso(c *Card) string {
 	case len(c.Actions) == 0:
 		return ""
 	}
-	if id := c.Actions[0].ID; IsRoleAction(id) || id == ActGuardar {
+	if id := c.Actions[0].ID; IsRoleAction(id) || id == ActGuardar || id == ActResponder {
 		return id
 	}
 	return ""
@@ -318,6 +322,8 @@ func FraseDe(c *Card, g, accion string, p Piel) string {
 		return ""
 	}
 	switch accion {
+	case ActResponder:
+		return p.frase("Respondé las preguntas de diseño de ", t, ".")
 	case ActAprobar:
 		return p.frase("Firmá el spec de ", t, ".")
 	case ActIntegrar:
@@ -390,6 +396,12 @@ func AhoraDe(c *Card, p Piel) FraseGris {
 		return FraseGris{Frase: c.Red.Plain, Gris: c.Red.Reason}
 	case c.Red != nil:
 		return FraseGris{Frase: p.fijo("Los tests están escritos y fallan, como se espera."), Gris: p.fijo("falta el código")}
+	case c.Column != ColHecho && c.Preguntas != nil && c.Preguntas.Esperando():
+		gris := c.Plain
+		if c.Preguntas.Resumen != "" {
+			gris = c.Preguntas.Resumen
+		}
+		return FraseGris{Frase: p.fijo("El arquitecto dejó preguntas antes de escribir el spec."), Gris: gris}
 	case c.Column == ColTuAprobacion:
 		return FraseGris{Frase: p.fijo("El spec está listo y espera tu firma."), Gris: c.Plain}
 	case c.Column == ColTuAceptacion:
@@ -412,6 +424,9 @@ func SigueDe(c *Card, p Piel) FraseGris {
 			return FraseGris{Frase: p.fijo(con)}
 		}
 		return FraseGris{Frase: p.fijo(sin), Gris: "con el piloto seguiria sola: hoom item set " + c.Slug + " --auto hasta-humano"}
+	}
+	if c.Column != ColHecho && c.Preguntas != nil && c.Preguntas.Esperando() {
+		return FraseGris{Frase: p.fijo("al responder, el arquitecto retoma y escribe el spec")}
 	}
 	switch c.Column {
 	case ColBacklog:

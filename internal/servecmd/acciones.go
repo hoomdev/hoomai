@@ -24,10 +24,13 @@ import (
 	"github.com/hoomdev/hoomai/internal/boardcmd"
 	"github.com/hoomdev/hoomai/internal/cockpitcmd"
 	"github.com/hoomdev/hoomai/internal/envelope"
+	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/itemcmd"
 	"github.com/hoomdev/hoomai/internal/lanzar"
 	"github.com/hoomdev/hoomai/internal/pilotocmd"
+	"github.com/hoomdev/hoomai/internal/preguntas"
+	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/taskcmd"
 )
 
@@ -120,6 +123,7 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 		BudgetUSD *float64 `json:"budget_usd"`
 		Pedido    string   `json:"pedido"`
 		Effort    string   `json:"effort"`
+		Lens      string   `json:"lens"`
 		// what the dialog showed of the action: a card that changed while
 		// it was open is refused, never launched with other values
 		Vista *lanzar.Propuesta `json:"vista"`
@@ -134,8 +138,13 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 				boardcmd.ActPedirRefutador, boardcmd.ActPedirReviewer, boardcmd.ActReanudar, boardcmd.ActRelanzar}, ", ")))
 		return
 	}
+	lens := strings.TrimSpace(body.Lens)
+	if lens != "" && !lenteValida(lens) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("lente desconocida %q (validas: %s)", lens, strings.Join(reviewcmd.Lentes, ", ")))
+		return
+	}
 	resp, code, err := s.start(r.Context(), slug, launchReq{Action: body.Action, Provider: body.Provider, Model: body.Model,
-		BudgetUSD: body.BudgetUSD, Pedido: body.Pedido, Effort: body.Effort, Vista: body.Vista})
+		BudgetUSD: body.BudgetUSD, Pedido: body.Pedido, Effort: body.Effort, Lens: lens, Vista: body.Vista})
 	if err != nil {
 		writeError(w, code, err.Error())
 		return
@@ -154,6 +163,7 @@ type launchReq struct {
 	Pedido    string
 	Pilot     bool              // the belt launched it: its record says so
 	Effort    string            // reasoning effort; every role action takes it
+	Lens      string            // optional single lens override for reviewer
 	Vista     *lanzar.Propuesta // what the dialog showed; nil = the belt
 }
 
@@ -170,7 +180,7 @@ func (s *Server) start(ctx context.Context, slug string, req launchReq) (launchR
 		Candado: s.candado,
 		Despues: func(antes boardcmd.Card, envelopeID string, log io.Writer) { s.belt(slug, antes, envelopeID, log) },
 	}, slug, lanzar.Request{Action: req.Action, Provider: req.Provider, Model: req.Model, Effort: req.Effort,
-		BudgetUSD: req.BudgetUSD, Pedido: req.Pedido, Pilot: req.Pilot, Vista: req.Vista})
+		Lens: req.Lens, BudgetUSD: req.BudgetUSD, Pedido: req.Pedido, Pilot: req.Pilot, Vista: req.Vista})
 	if err != nil {
 		var r *lanzar.Rechazo
 		if errors.As(err, &r) {
@@ -423,4 +433,184 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		t.Available, t.Text, t.Note = false, "", err.Error()
 	}
 	writeJSON(w, t)
+}
+
+func lenteValida(l string) bool {
+	for _, ok := range reviewcmd.Lentes {
+		if l == ok {
+			return true
+		}
+	}
+	return false
+}
+
+// createItem is `hoom item add`: creates a new card (.hoom/items/<slug>.yaml).
+func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Titulo         string   `json:"titulo"`
+		Tipo           string   `json:"tipo"`
+		Prioridad      string   `json:"prioridad"`
+		Riesgo         string   `json:"riesgo"`
+		Pedido         string   `json:"pedido"`
+		Slug           string   `json:"slug"`
+		PresupuestoUSD *float64 `json:"presupuesto_usd"`
+		Auto           string   `json:"auto"`
+		DependeDe      []string `json:"depende_de"`
+		Padre          string   `json:"padre"`
+	}
+	if _, err := decodeStrict(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.Auto) != "" && body.PresupuestoUSD == nil {
+		writeError(w, http.StatusBadRequest, item.ErrAutoSinPresupuesto.Error())
+		return
+	}
+	it, err := item.Add(s.m.Dir, item.Draft{
+		Titulo: body.Titulo, Tipo: body.Tipo, Prioridad: body.Prioridad,
+		Riesgo: body.Riesgo, Pedido: body.Pedido, Slug: body.Slug,
+		PresupuestoUSD: body.PresupuestoUSD, Auto: body.Auto,
+		DependeDe: body.DependeDe, Padre: body.Padre,
+	})
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, item.ErrExists) {
+			code = http.StatusConflict
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, it)
+}
+
+// setCard is `hoom item set`: changes riesgo, auto, presupuesto_usd, topes,
+// depende_de or padre of a card (never a column).
+func (s *Server) setCard(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if !item.ValidSlug(slug) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("slug invalido %q: minusculas, numeros y guiones", slug))
+		return
+	}
+	var body struct {
+		Riesgo         *string   `json:"riesgo"`
+		Auto           *string   `json:"auto"`
+		PresupuestoUSD *float64  `json:"presupuesto_usd"`
+		TopePalabras   *int      `json:"tope_palabras"`
+		TopeCriterios  *int      `json:"tope_criterios"`
+		Motivo         *string   `json:"motivo"`
+		DependeDe      *[]string `json:"depende_de"`
+		Padre          *string   `json:"padre"`
+	}
+	if _, err := decodeStrict(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cambios := item.Cambios{
+		Riesgo:         body.Riesgo,
+		PresupuestoUSD: body.PresupuestoUSD,
+		TopePalabras:   body.TopePalabras,
+		TopeCriterios:  body.TopeCriterios,
+		TopeMotivo:     body.Motivo,
+		DependeDe:      body.DependeDe,
+		Padre:          body.Padre,
+	}
+	if body.Auto != nil {
+		a := strings.TrimSpace(*body.Auto)
+		if a == itemcmd.AutoNo {
+			a = ""
+		}
+		cambios.Auto = &a
+	}
+	res, err := itemcmd.SetCambios(s.m.Dir, s.m.BaseBranch, s.m.FindingsBlockOn(), slug, cambios, "")
+	if err != nil {
+		code := http.StatusConflict
+		if strings.Contains(err.Error(), "no existe el item") {
+			code = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "fuera del vocabulario") || strings.Contains(err.Error(), "mayor que 0") || strings.Contains(err.Error(), "falta ") || strings.Contains(err.Error(), "invalido") {
+			code = http.StatusBadRequest
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, res)
+}
+
+// raiseFinding is `hoom finding raise`: promotes an open medium/low finding of
+// the card to blocking with a mandatory human reason.
+func (s *Server) raiseFinding(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	id := r.PathValue("id")
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if _, err := decodeStrict(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.Reason) == "" {
+		writeError(w, http.StatusBadRequest, "falta reason: nadie sube un hallazgo sin decir por que")
+		return
+	}
+	c, ok := s.cardOf(w, slug)
+	if !ok {
+		return
+	}
+	sub, nueva, err := finding.Raise(s.evidenceDir(c), id, body.Reason)
+	if err != nil {
+		code := http.StatusConflict
+		if strings.Contains(err.Error(), "no encontrado") {
+			code = http.StatusNotFound
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"subida": sub, "nueva": nueva})
+}
+
+// responderPreguntas records a person's answers to .hoom/specs/<slug>.preguntas.yaml
+// and optionally relaunches the architect (using warm --resume when applicable).
+func (s *Server) responderPreguntas(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	var body struct {
+		Respuestas map[string]string `json:"respuestas"`
+		Nota       string            `json:"nota"`
+		Continuar  bool              `json:"continuar"`
+		Provider   string            `json:"provider"`
+		Model      string            `json:"model"`
+		Effort     string            `json:"effort"`
+		BudgetUSD  *float64          `json:"budget_usd"`
+	}
+	if _, err := decodeStrict(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	c, ok := s.cardOf(w, slug)
+	if !ok {
+		return
+	}
+	saved, err := preguntas.Responder(s.evidenceDir(c), slug, body.Respuestas, body.Nota, "")
+	if err != nil {
+		code := http.StatusBadRequest
+		if strings.Contains(err.Error(), "no hay preguntas") {
+			code = http.StatusNotFound
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	resp := map[string]any{"preguntas": saved}
+	if body.Continuar {
+		lr, code, lerr := s.start(r.Context(), slug, launchReq{
+			Action:    boardcmd.ActPedirArquitecto,
+			Provider:  body.Provider,
+			Model:     body.Model,
+			Effort:    body.Effort,
+			BudgetUSD: body.BudgetUSD,
+		})
+		if lerr != nil {
+			writeError(w, code, lerr.Error())
+			return
+		}
+		resp["launch"] = lr
+	}
+	writeJSON(w, resp)
 }

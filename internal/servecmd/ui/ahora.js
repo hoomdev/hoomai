@@ -238,6 +238,11 @@ function chipsAh(c) {
   const r = c.evidence && c.evidence.riesgo;
   if (r) out += ` <span class="ah-chip">riesgo ${esc(r)}</span>`;
   if (c.item && c.item.auto === "hasta-humano") out += ` <span class="ah-chip verde">piloto encendido</span>`;
+  if (c.dependencias && (c.dependencias.todas || []).length) {
+    out += c.dependencias.lista
+      ? ` <span class="ah-chip verde">dependencias listas</span>`
+      : ` <span class="ah-chip">espera: ${esc((c.dependencias.faltan || []).join(", "))}</span>`;
+  }
   return out;
 }
 
@@ -394,8 +399,11 @@ function tarjetaDetenidaAh(c) {
 // título largo se corta con … (ah-corta).
 function lineaAh(c, hecha) {
   const cuando = hecha && c.item && c.item.hecho_en ? ` · aceptada ${esc(fechaAh(c.item.hecho_en))}` : "";
+  const dep = !hecha && c.dependencias && (c.dependencias.todas || []).length
+    ? (c.dependencias.lista ? ` <span class="dep-chip ok">lista</span>` : ` <span class="dep-chip">espera: ${esc((c.dependencias.faltan || []).join(", "))}</span>`)
+    : "";
   return `<div class="ah-linea"><a class="ah-titulo-link ah-corta" href="#tarjeta/${esc(c.slug)}">${esc(tituloAh(c))}</a>
-    <span class="ah-mono ah-gris">${esc(c.slug)}</span><span class="ah-gris">${esc(c.plain)}${cuando}</span></div>`;
+    <span class="ah-mono ah-gris">${esc(c.slug)}</span>${dep}<span class="ah-gris">${esc(c.plain)}${cuando}</span></div>`;
 }
 
 /* ---------- Tarjeta ---------- */
@@ -456,8 +464,15 @@ function ahoraFicha(c) {
     }
     if (r.envelope_id) corre += `<p class="ah-mono ah-gris">sobre ${esc(r.envelope_id)}</p>`;
   }
+  const p = c.preguntas;
+  let preg = "";
+  if (p && !p.respondida_en && ((p.preguntas || []).length || (p.subtareas_propuestas || []).length)) {
+    preg = `<div class="preg-box">${p.resumen ? `<p>${esc(p.resumen)}</p>` : ""}` +
+      (p.preguntas || []).map(q => `<div><b>${esc(q.id)}</b> · ${esc(q.texto)}${q.recomendada ? ` <span class="ah-gris">(recomendada: ${esc(q.recomendada)})</span>` : ""}</div>`).join("") +
+      `</div>`;
+  }
   return `<section class="tj-panel${r ? " abierto" : ""}"><h2>AHORA — QUÉ ESTÁ HACIENDO</h2>
-    <p class="ah-frase">${esc(a.frase)}</p>${a.gris ? `<p class="ah-gris">${esc(a.gris)}</p>` : ""}${corre}</section>`;
+    <p class="ah-frase">${esc(a.frase)}</p>${a.gris ? `<p class="ah-gris">${esc(a.gris)}</p>` : ""}${corre}${preg}</section>`;
 }
 
 function sigueFicha(c) {
@@ -511,8 +526,14 @@ function evidenciaFicha(d) {
     }).join("");
     const bloquean = ((c.evidence && c.evidence.blocking_findings) || []).length;
     const pend = c.pendientes && c.pendientes.texto ? c.pendientes.texto : "sin pendientes";
+    const pendientesAbiertos = (d.findings || []).filter(f => f.status === "abierto" && !f.bloquea);
+    const listaPend = !pendientesAbiertos.length || (c.item && c.item.hecho_en) ? "" : pendientesAbiertos.map(f =>
+      `<div class="tj-hallazgo"><div class="tj-hallazgo-top"><span class="ah-chip">${esc(String(f.severity || "").toUpperCase())}</span>` +
+      `<span class="ah-mono ah-gris">${esc(f.file || f.lens || f.id)}</span>` +
+      `<button class="ah-btn2" data-raise-slug="${esc(c.slug)}" data-raise-id="${esc(f.id)}">Subir a bloqueante</button></div>` +
+      `<div>${esc(f.description)}</div></div>`).join("");
     cuerpo = `<p class="ah-mono">veredicto ${esc(cortoAh(v.id))} · ${v.verdict === "green" ? "VERDE" : "ROJO"}</p>${gates}
-      <p>hallazgos que bloquean: ${bloquean}</p><p class="ah-gris">${esc(pend)}</p>`;
+      <p>hallazgos que bloquean: ${bloquean}</p><p class="ah-gris">${esc(pend)}</p>${listaPend}`;
   }
   return `<section class="tj-panel"><h2>Evidencia — lo último comprobado</h2>${cuerpo}</section>`;
 }
@@ -523,9 +544,12 @@ function evidenciaFicha(d) {
 function botonesFicha(c) {
   const p = c.pelota.paso;
   const otras = accionesAh(c).filter(a => a.id !== p.accion).map(a => botonAccion(c, a)).join("");
+  const tacticas = c.item && c.item.hecho_en ? "" :
+    `<button class="ah-btn2" data-ajustar="${esc(c.slug)}">Ajustar tarjeta</button>` +
+    `<button class="ah-btn2" data-partir="${esc(c.slug)}">Partir en subtareas</button>`;
   const piloto = c.item && c.item.auto === "hasta-humano"
     ? `<p class="ah-mono ah-gris">para apagar el piloto: hoom item set ${esc(c.slug)} --auto no</p>` : "";
-  return `<section class="tj-panel"><div class="ah-botones">${botonPaso(c)}${otras}</div>${piloto}</section>`;
+  return `<section class="tj-panel"><div class="ah-botones">${botonPaso(c)}${otras}${tacticas}</div>${piloto}</section>`;
 }
 
 /* ---------- arranque ---------- */

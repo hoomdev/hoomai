@@ -145,6 +145,8 @@ func ayudaPaso(p paso) string {
 		return "retoma la sesion que se corto"
 	case boardcmd.ActGuardar:
 		return "guarda el trabajo de la tarjeta en su rama"
+	case boardcmd.ActResponder:
+		return "responde las preguntas de diseno para destrabar el spec"
 	}
 	return "se abre el pedido para revisarlo antes de lanzar"
 }
@@ -297,6 +299,16 @@ func (m *Modelo) docResto(d *doc, c *boardcmd.Card) {
 	if t := c.Evidence.Tamano; t != nil {
 		d.poner(lin(" " + t.Linea()))
 	}
+	if c.Item.Padre != "" {
+		d.poner(lin(" subtarea de " + unaLinea(c.Item.Padre)))
+	}
+	if dep := c.Dependencias; dep != nil {
+		if !dep.Lista && len(dep.Faltan) > 0 {
+			d.poner(linCon(" esperando dependencias: "+strings.Join(dep.Faltan, ", "), amarillo))
+		} else if len(dep.Todas) > 0 {
+			d.poner(lin(" dependencias listas: " + strings.Join(dep.Todas, ", ")))
+		}
+	}
 	// C
 	if len(c.Meter) > 0 {
 		d.vacia()
@@ -320,6 +332,7 @@ func (m *Modelo) docResto(d *doc, c *boardcmd.Card) {
 	}
 	// D
 	m.docSpec(d, c, det)
+	m.docPreguntas(d, c)
 	// E
 	d.vacia()
 	m.docHallazgosTarea(d, det)

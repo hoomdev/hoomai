@@ -95,11 +95,11 @@ const AutoNo = "no"
 
 // UsageText is the exact usage block of `hoom item` and the single source of
 // that text.
-const UsageText = `Uso: hoom item add "<titulo>" [--tipo t] [--prioridad p] [--riesgo r] [--presupuesto-usd x] [--pedido "<texto>"] [--slug s] [--auto hasta-humano] [--json]
+const UsageText = `Uso: hoom item add "<titulo>" [--tipo t] [--prioridad p] [--riesgo r] [--presupuesto-usd x] [--pedido "<texto>"] [--slug s] [--auto hasta-humano] [--depende-de a,b] [--padre <slug>] [--json]
      hoom item list [--json]
      hoom item show <slug> [--json]
      hoom item save <slug> [--json]
-     hoom item set <slug> [--riesgo r] [--auto hasta-humano|no] [--presupuesto-usd x] [--tope-palabras n] [--tope-criterios n] [--motivo "<por que>"] [--json]
+     hoom item set <slug> [--riesgo r] [--auto hasta-humano|no] [--presupuesto-usd x] [--tope-palabras n] [--tope-criterios n] [--motivo "<por que>"] [--depende-de a,b|ninguna] [--padre <slug>] [--json]
      hoom item backfill [--dry-run] [--json]
 
   --tipo t             feature|bug|refactor|seguridad|docs|test (default feature)
@@ -163,6 +163,8 @@ type Request struct {
 	TopePalabras  *int
 	TopeCriterios *int
 	Motivo        *string
+	DependeDe     *[]string
+	Padre         *string
 	JSON          bool
 	DryRun        bool // backfill
 }
@@ -198,8 +200,12 @@ type SetResult struct {
 	TopeMotivo    string `json:"tope_motivo,omitempty"`
 	// TopePalabrasAntes and TopeCriteriosAntes are the topes before the
 	// set; not part of the JSON.
-	TopePalabrasAntes  *int `json:"-"`
-	TopeCriteriosAntes *int `json:"-"`
+	TopePalabrasAntes  *int   `json:"-"`
+	TopeCriteriosAntes *int   `json:"-"`
+	DependeDe          string `json:"depende_de,omitempty"`
+	DependeDeAntes     string `json:"-"`
+	Padre              string `json:"padre,omitempty"`
+	PadreAntes         string `json:"-"`
 }
 
 // Set is `hoom item set <slug> --riesgo r`: it changes only the riesgo of
@@ -304,7 +310,7 @@ func SetCambios(root, base, blockOn, slug string, c item.Cambios, rol string) (S
 		}
 		return SetResult{}, fmt.Errorf("el riesgo de una tarjeta lo cambia una persona, no un rol")
 	}
-	if c.Riesgo == nil && c.Auto == nil && c.PresupuestoUSD == nil && !cambiaElTope(c) {
+	if c.Riesgo == nil && c.Auto == nil && c.PresupuestoUSD == nil && !cambiaElTope(c) && c.DependeDe == nil && c.Padre == nil {
 		return SetResult{}, errors.New(faltaSet)
 	}
 	// a tope is refused before the item is looked for
@@ -334,7 +340,9 @@ func SetCambios(root, base, blockOn, slug string, c item.Cambios, rol string) (S
 		Auto: despues.Auto, PresupuestoUSD: despues.PresupuestoUSD,
 		AutoAntes: antes.Auto, PresupuestoAntes: antes.PresupuestoUSD,
 		TopePalabras: despues.TopePalabras, TopeCriterios: despues.TopeCriterios, TopeMotivo: despues.TopeMotivo,
-		TopePalabrasAntes: antes.TopePalabras, TopeCriteriosAntes: antes.TopeCriterios}, nil
+		TopePalabrasAntes: antes.TopePalabras, TopeCriteriosAntes: antes.TopeCriterios,
+		DependeDe: strings.Join(despues.DependeDe, ","), DependeDeAntes: strings.Join(antes.DependeDe, ","),
+		Padre: despues.Padre, PadreAntes: antes.Padre}, nil
 }
 
 // cambiaElTope says whether c touches the tope of the card's spec: a tope
@@ -373,6 +381,14 @@ func cambiosDe(req Request) item.Cambios {
 	if req.Motivo != nil {
 		v := *req.Motivo
 		c.TopeMotivo = &v
+	}
+	if req.DependeDe != nil {
+		v := append([]string{}, *req.DependeDe...)
+		c.DependeDe = &v
+	}
+	if req.Padre != nil {
+		v := *req.Padre
+		c.Padre = &v
 	}
 	return c
 }
@@ -428,6 +444,26 @@ func renderSet(w io.Writer, res SetResult) {
 		topeDe(res.PresupuestoAntes) == topeDe(res.PresupuestoUSD) {
 		// the same tope with another motivo changes only the motivo
 		fmt.Fprintf(w, "motivo del tope de %s: %q%s\n", res.Slug, res.TopeMotivo, guardar)
+	}
+	if res.DependeDeAntes != res.DependeDe {
+		antes, despues := res.DependeDeAntes, res.DependeDe
+		if antes == "" {
+			antes = "ninguna"
+		}
+		if despues == "" {
+			despues = "ninguna"
+		}
+		fmt.Fprintf(w, "depende_de de %s: %s -> %s%s\n", res.Slug, antes, despues, guardar)
+	}
+	if res.PadreAntes != res.Padre {
+		antes, despues := res.PadreAntes, res.Padre
+		if antes == "" {
+			antes = "ninguno"
+		}
+		if despues == "" {
+			despues = "ninguno"
+		}
+		fmt.Fprintf(w, "padre de %s: %s -> %s%s\n", res.Slug, antes, despues, guardar)
 	}
 }
 
@@ -559,10 +595,12 @@ func parseSet(args []string) (Request, error) {
 	topePalabras := fs.String("tope-palabras", "", "tope de palabras del spec de la tarjeta")
 	topeCriterios := fs.String("tope-criterios", "", "tope de criterios del spec de la tarjeta")
 	motivo := fs.String("motivo", "", "por que cambia el tope del spec")
+	dependeDe := fs.String("depende-de", "", "dependencias separadas por coma (o 'ninguna' para quitar)")
+	padre := fs.String("padre", "", "slug de la tarjeta padre (o 'ninguno' para quitar)")
 	asJSON := fs.Bool("json", false, "emitir el resultado como JSON")
 	// an empty --presupuesto-usd is not a number above 0, an empty tope is
 	// not an integer and an empty --motivo is a blank one: set says so
-	ops, err := cliargs.OperandsVacios(fs, args, "item set", UsageText, 1, "presupuesto-usd", "tope-palabras", "tope-criterios", "motivo")
+	ops, err := cliargs.OperandsVacios(fs, args, "item set", UsageText, 1, "presupuesto-usd", "tope-palabras", "tope-criterios", "motivo", "depende-de", "padre")
 	if err != nil {
 		return Request{}, err
 	}
@@ -574,9 +612,10 @@ func parseSet(args []string) (Request, error) {
 	fs.Visit(func(f *flag.Flag) { dados[f.Name] = true })
 	conPresupuesto := dados["presupuesto-usd"]
 	conTope := dados["tope-palabras"] || dados["tope-criterios"] || dados["motivo"]
+	conDeps := dados["depende-de"] || dados["padre"]
 	req.Riesgo = strings.TrimSpace(*r)
 	req.Auto = strings.TrimSpace(*auto)
-	if req.Riesgo == "" && req.Auto == "" && !conPresupuesto && !conTope {
+	if req.Riesgo == "" && req.Auto == "" && !conPresupuesto && !conTope && !conDeps {
 		return Request{}, uso("item set", faltaSet)
 	}
 	if req.Riesgo != "" {
@@ -614,6 +653,21 @@ func parseSet(args []string) (Request, error) {
 		m := *motivo
 		req.Motivo = &m
 	}
+	if dados["depende-de"] {
+		raw := strings.TrimSpace(*dependeDe)
+		var lista []string
+		if raw != "" && raw != "ninguna" {
+			lista = splitSlugs(raw)
+		}
+		req.DependeDe = &lista
+	}
+	if dados["padre"] {
+		p := strings.TrimSpace(*padre)
+		if p == "ninguno" {
+			p = ""
+		}
+		req.Padre = &p
+	}
 	return req, nil
 }
 
@@ -644,12 +698,15 @@ func parseAdd(args []string) (Request, error) {
 	pedido := fs.String("pedido", "", "pedido para el arquitecto")
 	slug := fs.String("slug", "", "slug del item")
 	auto := fs.String("auto", "", "piloto automatico: hasta-humano")
+	dependeDe := fs.String("depende-de", "", "dependencias separadas por coma")
+	padre := fs.String("padre", "", "slug de la tarjeta padre")
 	asJSON := fs.Bool("json", false, "emitir el item como JSON")
 	ops, err := cliargs.Operands(fs, args, "item add", UsageText, 1)
 	if err != nil {
 		return Request{}, err
 	}
-	d := item.Draft{Titulo: ops[0], Tipo: *tipo, Prioridad: *prioridad, Riesgo: *rsg, Pedido: *pedido, Slug: *slug, Auto: *auto}
+	d := item.Draft{Titulo: ops[0], Tipo: *tipo, Prioridad: *prioridad, Riesgo: *rsg, Pedido: *pedido, Slug: *slug, Auto: *auto,
+		DependeDe: splitSlugs(*dependeDe), Padre: *padre}
 	// Only a WRITTEN budget is one: its absence means "no cap", never 0.
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "presupuesto-usd" {
@@ -671,6 +728,16 @@ func parseAdd(args []string) (Request, error) {
 }
 
 func uso(verb, reason string) error { return cliargs.NewUsageError(verb, reason, UsageText) }
+
+func splitSlugs(raw string) []string {
+	var out []string
+	for _, s := range strings.Split(raw, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
 
 // Execute runs a parsed request against the project at root. stdout carries
 // the result (text or JSON); stderr the warnings about invalid items.
@@ -757,7 +824,7 @@ func Execute(root, base, blockOn string, req Request, stdout, stderr io.Writer) 
 		}
 		return nil
 	case SubSet:
-		if req.Auto != "" || req.PresupuestoUSD != nil || req.TopePalabras != nil || req.TopeCriterios != nil || req.Motivo != nil {
+		if req.Auto != "" || req.PresupuestoUSD != nil || req.TopePalabras != nil || req.TopeCriterios != nil || req.Motivo != nil || req.DependeDe != nil || req.Padre != nil {
 			res, err := SetCambios(root, base, blockOn, req.Slug, cambiosDe(req), os.Getenv(runcmd.EnvRole))
 			if err != nil {
 				return err

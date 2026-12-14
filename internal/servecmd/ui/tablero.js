@@ -187,12 +187,27 @@ function tarjeta(c) {
   // .tacc queda vacío: lo llena acciones.js con lo que trae actions
   return `<div class="tcard-wrap" data-slug="${esc(c.slug)}"><button class="tcard${c.needs_decision ? " need" : ""}" data-slug="${esc(c.slug)}">
     <span class="t">${esc(it.titulo)}</span>
-    <span class="meta">${esc(it.tipo)} · prioridad ${esc(it.prioridad)}${experto() ? ` · <code>${esc(c.slug)}</code>` : ""}${piloto(it)}${insignia(c)}</span>
+    <span class="meta">${esc(it.tipo)} · prioridad ${esc(it.prioridad)}${experto() ? ` · <code>${esc(c.slug)}</code>` : ""}${piloto(it)}${depsChip(c)}${pregChip(c)}${insignia(c)}</span>
     ${medidor(c)}
     ${subestados(c)}
     <span class="why">${motivo(c)}</span>
     <span class="foot">${gastoTarjeta(c.spend)}<span class="spacer"></span>${logos(c.providers)}</span>
   </button><div class="tacc"></div></div>`;
+}
+
+function depsChip(c) {
+  const d = c.dependencias;
+  if (!d || !(d.todas || []).length) return "";
+  return d.lista
+    ? ` <span class="dep-chip ok" title="dependencias listas: ${esc(d.todas.join(", "))}">✓ lista</span>`
+    : ` <span class="dep-chip" title="faltan: ${esc((d.faltan || []).join(", "))}">espera ${(d.faltan || []).length}</span>`;
+}
+
+function pregChip(c) {
+  const p = c.preguntas;
+  if (!p || p.respondida_en) return "";
+  const n = (p.preguntas || []).length;
+  return ` <span class="tpilot">? ${n || 1} preg.</span>`;
 }
 
 // el chip de la cinta: la tarjeta sigue sola entre dos firmas tuyas
@@ -418,6 +433,7 @@ function pintarDetalle(forzar) {
       ? `<ul>${c.missing.map(m => `<li>${esc(m)}</li>`).join("")}</ul>${c.next ? `<div class="next" style="font:12px var(--mono);color:var(--text-3)">siguiente: ${esc(c.next)}</div>` : ""}`
       : `<div class="why">${esc(c.plain)}</div>`}
     ${c.pendientes && c.pendientes.texto ? `<div class="pendientes" style="font-size:12px;color:var(--text-3)">${esc(c.pendientes.texto)}</div>` : ""}
+    ${!c.item.hecho_en ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="act" data-ajustar="${esc(c.slug)}">Ajustar tarjeta</button><button class="act" data-partir="${esc(c.slug)}">Partir en subtareas</button>${c.preguntas && !c.preguntas.respondida_en ? `<button class="act primary" data-responder="${esc(c.slug)}">Responder preguntas</button>` : ""}</div>` : ""}
     ${tb.derr ? `<div class="tberr">${esc(tb.derr)}</div>` : ""}`;
   $("tb-que").innerHTML = paneQue(d, ex);
   $("tb-diff").style.display = ex ? "" : "none";
@@ -449,8 +465,15 @@ function listaCriterios(d, ex, conArchivos) {
 function paneQue(d, ex) {
   const it = d.card.item;
   const a = d.spec.approval;
+  const p = d.card.preguntas;
+  const pregHtml = p && (p.preguntas || []).length ? `<h3 class="dsub">Preguntas de diseño${p.respondida_en ? " (respondidas)" : " (abiertas)"}</h3>
+    <div class="preg-box">${p.resumen ? `<div>${esc(p.resumen)}</div>` : ""}
+      ${p.preguntas.map(q => `<div><b>${esc(q.id)}</b>: ${esc(q.texto)}${q.respuesta ? `<br><small style="color:var(--good)">→ ${esc(q.respuesta)}</small>` : q.recomendada ? `<br><small style="color:var(--text-3)">recomendada: ${esc(q.recomendada)}</small>` : ""}</div>`).join("")}
+      ${!p.respondida_en ? `<div><button class="act primary" data-responder="${esc(d.card.slug)}">Responder preguntas</button></div>` : ""}
+    </div>` : "";
   return `
     ${listaProblemas(d.card, ex)}
+    ${pregHtml}
     ${it.pedido ? `<h3 class="dsub">Pedido</h3><div class="md"><p>${esc(it.pedido)}</p></div>` : ""}
     <h3 class="dsub">Criterios</h3>
     ${listaCriterios(d, ex, false)}
@@ -539,7 +562,7 @@ function panePruebas(d, ex) {
     </table>`;
   const abiertos = d.findings.filter(f => f.status === "abierto");
   const resueltos = d.findings.filter(f => f.status !== "abierto");
-  const hallazgo = f => `<tr><td>${sevChip(f.severity)}</td><td>${esc(f.status)}</td><td>${esc(f.description)}
+  const hallazgo = f => `<tr><td>${sevChip(f.severity)}</td><td>${esc(f.status)}${f.status === "abierto" && !f.bloquea && !d.card.item.hecho_en ? `<br><button class="act" data-raise-slug="${esc(d.card.slug)}" data-raise-id="${esc(f.id)}">Subir</button>` : ""}</td><td>${esc(f.description)}
       ${ex ? `<br><small style="color:var(--text-3)">${esc(f.lens || "")}${f.file ? " · " + esc(f.file) : ""} · ${esc(f.id)}</small>` : ""}
       ${f.resolution ? `<br><small style="color:var(--text-3)">evidencia: ${esc(f.resolution.evidence)}</small>` : ""}</td></tr>`;
   const hallazgos = !d.findings.length ? `<div class="empty">sin hallazgos de esta tarjeta</div>`

@@ -35,3 +35,4 @@ razonamiento alto.
   seccion <n>), sin copiarlo al spec.
 - Al aprobarse: si Engram esta disponible en la sesion, guardar cada decision de diseno (decision/<proyecto>/<tema>).
 - No escribe codigo ni pseudocodigo de implementacion; contratos si, cuerpos no.
+- **Preguntas previas (maximo 1 ronda, solo si hay ambiguedad real de producto/diseno):** si el pedido tiene decisiones abiertas que no salen del codigo ni del intake (o conviene partir la tarjeta en subtareas), NO adivines ni escribas un spec con supuestos: escribe SOLO `.hoom/specs/<slug>.preguntas.yaml` con `ronda: 1`, `resumen`, hasta 5 `preguntas` (`id: P-1..P-5`, `texto`, `opciones`, `recomendada`) y opcionalmente `subtareas_propuestas` (`slug`, `titulo`, `riesgo`, `pedido`, `depende_de`), y termina. El sobre pausara limpio esperando las respuestas. Si ya existen respuestas en `.preguntas.yaml` o en el pedido, NO abras otra ronda: escribe el spec `.md`.

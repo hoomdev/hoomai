@@ -38,6 +38,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/itemcmd"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/pilotocmd"
+	"github.com/hoomdev/hoomai/internal/preguntascmd"
 	"github.com/hoomdev/hoomai/internal/profiles"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/ratchet"
@@ -55,7 +56,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/verifycmd"
 )
 
-var version = "0.17.0"
+var version = "0.18.0"
 
 // usage is assembled, not copied: the 'Flags de verify:' block IS
 // verifycmd.UsageText, so 'hoom help' and 'hoom verify --help' cannot
@@ -184,6 +185,9 @@ La tarjeta (cada verbo es una accion de la tarjeta, la misma que en el Studio):
   integrar    Cierra la tarea de la tarjeta, como 'hoom task done' [--si]
   guardar     Guarda en git lo que la tarjeta tiene sin guardar
   reanudar    Retoma la sesion del trabajo cortado de la tarjeta
+  preguntas   Ver o responder preguntas de diseno de una tarjeta:
+              preguntas show <slug> | responder <slug> [--recomendadas] [--continuar]
+  preparar    Lanza al arquitecto para analizar la tarjeta y dejar preguntas o el spec
   La tarjeta sale del argumento <slug>, de la carpeta (dentro de
   .hoom/worktrees/<slug>/) o de la fijada con 'hoom usar', en ese orden, y
   cada verbo dice de donde la saco antes de hacer nada.
@@ -353,6 +357,10 @@ func main() {
 		// the pilot of a card in the foreground (autonomia-entre-firmas): it
 		// owns its exit code, 0 in a human column or Hecho, 1 otherwise
 		os.Exit(pilotocmd.Run(args, pilotocmd.Real()))
+	case "preguntas":
+		err = cmdPreguntas(args)
+	case "preparar":
+		err = cmdPreparar(args)
 	case "profiles":
 		for _, line := range profiles.Describe() {
 			fmt.Println(line)
@@ -1531,4 +1539,24 @@ func cmdAgents(args []string) error {
 		}
 	}
 	return agents.GenerateTargets(m.Dir, list)
+}
+
+func cmdPreguntas(args []string) error {
+	m, err := manifest.Load(".", profiles.Resolve)
+	if err != nil {
+		return err
+	}
+	tty := false
+	if fi, err := os.Stdin.Stat(); err == nil {
+		tty = fi.Mode()&os.ModeCharDevice != 0
+	}
+	return preguntascmd.RunPreguntas(m, args, os.Stdin, os.Stdout, tty)
+}
+
+func cmdPreparar(args []string) error {
+	m, err := manifest.Load(".", profiles.Resolve)
+	if err != nil {
+		return err
+	}
+	return preguntascmd.RunPreparar(m, args, os.Stdout)
 }

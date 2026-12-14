@@ -53,6 +53,7 @@ var acciones = map[string]accion{
 	ActGuardar:         {label: "Guardar"},
 	ActSesion:          {label: "Abrir sesion", expert: true},
 	ActTerminal:        {label: "Ver terminal", expert: true},
+	ActResponder:       {label: "Responder preguntas"},
 }
 
 // ReviewLenses is how many passes the budget of a review is split among: the
@@ -107,6 +108,9 @@ func columnActions(ev Evidence, c Card) []string {
 // that block, pedir-refutador when some of them reached no refutador
 // (ciclo-lo-decide-hoom) and pedir-writer.
 func accionesDeColumna(ev Evidence, c Card) []string {
+	if c.Column != ColHecho && ev.Preguntas != nil && ev.Preguntas.Esperando() {
+		return []string{ActResponder, ActPedirArquitecto}
+	}
 	switch c.Column {
 	case ColBacklog, ColArquitecto:
 		return []string{ActPedirArquitecto}
@@ -421,6 +425,9 @@ func defaultPedido(ev Evidence, c Card, role string) string {
 		p := fmt.Sprintf("Escribi el spec %s de la tarjeta %q.", spec, ev.Item.Titulo)
 		if pedido := strings.TrimSpace(ev.Item.Pedido); pedido != "" {
 			p += "\nPedido: " + pedido
+		}
+		if ev.Preguntas != nil && ev.Preguntas.Respondida() {
+			p += "\n\n" + ev.Preguntas.BloqueRespuestas() + "\nYa tenes las respuestas: escribi el spec completo en " + spec + " sin abrir otra ronda de preguntas."
 		}
 		return p
 	case "test-writer":

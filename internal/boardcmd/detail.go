@@ -108,8 +108,10 @@ func DetailFor(root, base, blockOn, slug string, now time.Time, withDiff bool) (
 	}
 	g := newGatherer(root, base, blockOn, now)
 	ev, dir, t := g.gatherIn(it)
+	card := Derive(ev)
+	card.Dependencias = dependenciasDeCard(g, it)
 	d := Detail{
-		Card:        Derive(ev),
+		Card:        card,
 		Spec:        SpecDetail{Path: ev.SpecPath, Exists: ev.SpecExists},
 		Criteria:    []CriterionTrace{},
 		Verdict:     ev.Verdict,

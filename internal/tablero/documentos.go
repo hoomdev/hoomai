@@ -164,6 +164,44 @@ func (m *Modelo) docSpec(d *doc, c *boardcmd.Card, det *Detalle) {
 	}
 }
 
+func (m *Modelo) docPreguntas(d *doc, c *boardcmd.Card) {
+	if c.Preguntas == nil || len(c.Preguntas.Preguntas) == 0 {
+		return
+	}
+	d.vacia()
+	if c.Preguntas.Esperando() {
+		n := c.Preguntas.Pendientes()
+		t := fmt.Sprintf(" Preguntas · %d pendientes", n)
+		if n == 1 {
+			t = " Preguntas · 1 pendiente"
+		}
+		d.poner(linCon(t, amarillo))
+	} else {
+		d.poner(lin(" Preguntas · respondidas"))
+	}
+	for _, q := range c.Preguntas.Preguntas {
+		d.poner(lin("  " + unaLinea(q.ID) + " " + unaLinea(q.Texto)))
+		if strings.TrimSpace(q.Respuesta) != "" {
+			d.poner(linCon("    -> "+unaLinea(q.Respuesta), verde))
+			continue
+		}
+		if len(q.Opciones) > 0 {
+			var opts []string
+			for _, o := range q.Opciones {
+				if o == q.Recomendada {
+					opts = append(opts, unaLinea(o)+" (rec)")
+				} else {
+					opts = append(opts, unaLinea(o))
+				}
+			}
+			d.poner(linCon("    opciones: "+strings.Join(opts, " | "), gris))
+		}
+	}
+	if c.Preguntas.Esperando() {
+		d.poner(lin("  para responder: hoom preguntas responder " + c.Slug + " --continuar"))
+	}
+}
+
 func (m *Modelo) docHallazgosTarea(d *doc, det *Detalle) {
 	var abiertos, otros []finding.Item
 	for _, f := range det.Detalle.Findings {

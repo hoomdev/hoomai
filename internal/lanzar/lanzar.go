@@ -27,6 +27,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 	"github.com/hoomdev/hoomai/internal/manifest"
+	"github.com/hoomdev/hoomai/internal/preguntas"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/runcmd"
 	"github.com/hoomdev/hoomai/internal/taskcmd"
@@ -61,6 +62,9 @@ type Request struct {
 	// Options.Delta); only for the reviewer.
 	Resume string
 	Delta  bool
+	// Lens optionally forces a single review lens (risk|reliability|resilience|readability)
+	// when launching the reviewer; "" uses the deterministic rule by riesgo.
+	Lens string
 	// Regla, Intento, Ronda, Hallazgos and Bloqueantes go to the launched
 	// envelope's record (envelope.Record) as given.
 	Regla       string
@@ -538,7 +542,7 @@ func Lanzar(ctx context.Context, p Params, slug string, req Request) (*Trabajo, 
 			}
 			var res reviewcmd.Result
 			res, f.Err = reviewcmd.Run(p.Root, m.BaseBranch, reviewcmd.Options{
-				Provider: opt.Name, Task: slug, Spec: spec, Model: modelo, Effort: v.Effort, BudgetUSD: budget,
+				Provider: opt.Name, Task: slug, Spec: spec, Lens: strings.TrimSpace(req.Lens), Model: modelo, Effort: v.Effort, BudgetUSD: budget,
 				Timeout: v.Timeout, EnvelopeID: id, Started: t.empezo, Pilot: req.Pilot,
 				Delta: req.Delta, Columna: c.Column, Regla: req.Regla, Intento: req.Intento, Ronda: req.Ronda,
 				Hallazgos: req.Hallazgos, Bloqueantes: req.Bloqueantes,
@@ -566,6 +570,10 @@ func Lanzar(ctx context.Context, p Params, slug string, req Request) (*Trabajo, 
 			}
 			if r := strings.TrimSpace(req.Resume); r != "" {
 				o.ResumeID = r
+			} else if o.ResumeID == "" && a.Role == "arquitecto" && c.Preguntas != nil && c.Preguntas.Respondida() {
+				if sid := SesionPreguntasCaliente(p.Root, slug, opt.Name, time.Now().UTC()); sid != "" {
+					o.ResumeID = sid
+				}
 			}
 			var res agentcmd.Result
 			res, f.Err = agentcmd.Run(p.Root, m.BaseBranch, o, out)
@@ -724,4 +732,35 @@ func openLog(root, path string) (*os.File, error) {
 	}
 	hoomfs.EnsureIgnored(root, envelope.DirName)
 	return os.Create(path)
+}
+
+// SesionPreguntasCaliente returns the provider session id of the newest
+// StatusWaitingAnswers envelope for slug when it ran with the same provider
+// within preguntas.CacheCaliente (so --resume reuses the warm prompt cache).
+func SesionPreguntasCaliente(root, slug, provider string, now time.Time) string {
+	var best *envelope.Record
+	dirs := []string{root}
+	if wt, err := runcmd.TaskDir(root, slug); err == nil && wt != root {
+		dirs = append(dirs, wt)
+	}
+	for _, d := range dirs {
+		for _, rec := range envelope.List(d) {
+			if rec.Task != slug || rec.Status != envelope.StatusWaitingAnswers || rec.Provider != provider || rec.RunID == "" {
+				continue
+			}
+			if best == nil || rec.EndedAt.After(best.EndedAt) {
+				r := rec
+				best = &r
+			}
+		}
+	}
+	if best == nil || best.EndedAt.IsZero() || now.Sub(best.EndedAt) > preguntas.CacheCaliente {
+		return ""
+	}
+	for _, d := range dirs {
+		if meta, ok := runcmd.ReadMeta(d, best.RunID); ok && meta.ProviderSessionID != "" {
+			return meta.ProviderSessionID
+		}
+	}
+	return ""
 }

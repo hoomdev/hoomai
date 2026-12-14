@@ -342,7 +342,11 @@ func (s *Server) handler() (*http.ServeMux, []string) {
 
 	// --- cabina (C3): las acciones de la tarjeta. Ninguna recibe una
 	// columna: producen evidencia y la columna la recalcula boardcmd.
+	handle("POST /api/items", s.authed(s.createItem))
 	handle("POST /api/board/{slug}/launch", s.authed(s.launch))
+	handle("POST /api/board/{slug}/set", s.authed(s.setCard))
+	handle("POST /api/board/{slug}/findings/{id}/raise", s.authed(s.raiseFinding))
+	handle("POST /api/board/{slug}/responder", s.authed(s.responderPreguntas))
 	handle("POST /api/board/{slug}/save", s.authed(s.save))
 	handle("POST /api/board/{slug}/discard", s.authed(s.discard))
 	handle("POST /api/board/{slug}/session", s.authed(s.session))

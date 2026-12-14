@@ -157,6 +157,9 @@ func (m *Modelo) pasoDe(c *boardcmd.Card) paso {
 	_, tiene := c.Action(id)
 	switch {
 	case !ok:
+		if id == boardcmd.ActResponder {
+			return paso{texto: fmt.Sprintf("responde las preguntas en Studio o con: hoom preguntas responder %s --continuar", c.Slug)}
+		}
 		return paso{texto: unaLinea(boardcmd.NadaQueHacer(c))}
 	case !tiene:
 		return paso{fila: fila, texto: fmt.Sprintf("en %s no hay %s", c.ColumnName, fila.Hace)}
