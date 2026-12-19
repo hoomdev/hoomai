@@ -14,6 +14,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/profiles"
+	"github.com/hoomdev/hoomai/internal/providers"
 )
 
 const (
@@ -48,14 +49,29 @@ spec:
 `
 )
 
+// DefaultUmbralProductoRapido is the product-line threshold configured by
+// `hoom upgrade --rapido` so cohesive vertical CRUD slices stay in 1-2 cards.
+const DefaultUmbralProductoRapido = "750"
+
 // UpgradeOptions configures `hoom upgrade`.
 type UpgradeOptions struct {
 	DryRun bool
 	// Defaults applies the latest calibrated token- and time-saving defaults
-	// to an existing project: updates findings, agents, review and spec.topes,
-	// optimizes gates (--threads={threads}, aplica_en, safe diff_cmd) without
+	// to an existing project: updates findings, agents, review, spec.topes,
+	// autonomia and UI rutas.excluir_de_riesgo, optimizes gates
+	// (--threads={threads}, aplica_en, safe diff_cmd, DDEV exclusivo) without
 	// overwriting custom comandos/rutas/aplica_en, and refreshes .hoom/agents/.
 	Defaults bool
+	// Rapido is the one-command fast-lane preset: implies Defaults and Local,
+	// and sets review.umbral_producto (750) when not already configured.
+	Rapido bool
+	// Local inspects the installed CLIs on this machine and, when only one
+	// role-capable CLI is present, writes/updates gitignored .hoom/local.yaml
+	// with review.same_provider: true (and sets autonomia.ventana_max: 80 in
+	// hoom.yaml when that CLI lacks --max-budget-usd).
+	Local bool
+	// DetectProviders overrides providers.Detect in tests (nil = providers.Detect).
+	DetectProviders func() []providers.Info
 }
 
 // UpgradeResult summarizes what `hoom upgrade` added, updated or reported.
@@ -64,6 +80,8 @@ type UpgradeResult struct {
 	Added         []string
 	Updated       []string
 	AgentsUpdated bool
+	LocalUpdated  bool
+	LocalNotes    []string
 	Warnings      []string
 	Gitignored    []string
 }
@@ -101,12 +119,35 @@ func Upgrade(dir string, opt UpgradeOptions) (UpgradeResult, error) {
 	}
 
 	res := UpgradeResult{Target: target}
+	if opt.Rapido {
+		opt.Defaults = true
+		opt.Local = true
+	}
+	var soloProvider *providers.Info
+	if opt.Local {
+		detect := opt.DetectProviders
+		if detect == nil {
+			detect = providers.Detect
+		}
+		var conRol []providers.Info
+		for _, p := range detect() {
+			if p.Installed && p.Capabilities.SystemPrompt {
+				conRol = append(conRol, p)
+			}
+		}
+		if len(conRol) == 1 {
+			p := conRol[0]
+			soloProvider = &p
+		}
+	}
+	necesitaVentana := soloProvider != nil && !soloProvider.Capabilities.Budget
+
 	var updated string
 	changed := false
 
 	if opt.Defaults {
 		var added, upd []string
-		updated, added, upd, err = aplicarDefaults(abs, m.Profile, raw)
+		updated, added, upd, err = aplicarDefaults(abs, m.Profile, raw, opt.Rapido, necesitaVentana)
 		if err != nil {
 			return UpgradeResult{}, err
 		}
@@ -195,11 +236,24 @@ func Upgrade(dir string, opt UpgradeOptions) (UpgradeResult, error) {
 		}
 	}
 
+	if opt.Local && soloProvider != nil {
+		locUpd, locNote, err := configurarLocalReview(abs, soloProvider.Name, opt.DryRun)
+		if err != nil {
+			return res, err
+		}
+		if locUpd {
+			res.LocalUpdated = true
+		}
+		if locNote != "" {
+			res.LocalNotes = append(res.LocalNotes, locNote)
+		}
+	}
+
 	res.Warnings = AuditarGates(abs, mAudit)
 	return res, nil
 }
 
-func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []string, error) {
+func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bool) (string, []string, []string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return "", nil, nil, fmt.Errorf("hoom.yaml invalido: %w", err)
@@ -210,6 +264,7 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 	root := doc.Content[0]
 
 	var added, updated []string
+	compartido := usaEntornoCompartido(dir)
 
 	// 1. Optimizar gates existentes sin destruir comandos custom ni aplica_en/diff_cmd propios.
 	if gatesNode := findMapValue(root, "gates"); gatesNode != nil && gatesNode.Kind == yaml.MappingNode {
@@ -258,6 +313,12 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 				}
 			}
 
+			// En proyectos con BD/contenedor compartido (DDEV), serializar `test` entre worktrees.
+			if gateName == "test" && compartido && findMapValue(gateMap, "exclusivo") == nil {
+				setMapNode(gateMap, "exclusivo", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+				updated = append(updated, "gates.test.exclusivo")
+			}
+
 			// aplica_en por stack solo si el gate no declara ninguno todavia
 			if findMapValue(gateMap, "aplica_en") == nil {
 				if patrones := defaultAplicaEnParaGate(profile, gateName, cmdVal); len(patrones) > 0 {
@@ -283,6 +344,9 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 		if err != nil {
 			return "", nil, nil, err
 		}
+		if s.key == "review" && rapido {
+			setMapNode(wantVal, "umbral_producto", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: DefaultUmbralProductoRapido})
+		}
 		existing := findMapValue(root, s.key)
 		if existing == nil {
 			root.Content = append(root.Content,
@@ -292,7 +356,7 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 			added = append(added, s.key)
 			continue
 		}
-		// Preservar ajustes locales de politica/territorio dentro de findings y agents.
+		// Preservar ajustes locales de politica/territorio dentro de findings, agents y review.
 		switch s.key {
 		case "findings":
 			if mp := findMapValue(existing, "max_pendientes"); mp != nil {
@@ -300,10 +364,61 @@ func aplicarDefaults(dir, profile string, raw []byte) (string, []string, []strin
 			}
 		case "agents":
 			preservarWritesDeAgentes(existing, wantVal)
+		case "review":
+			for _, keep := range []string{"provider", "same_provider", "isolated", "max_evidence_kib", "incluir_tests", "timeout", "umbral_producto"} {
+				if cur := findMapValue(existing, keep); cur != nil {
+					setMapNode(wantVal, keep, cloneNode(cur))
+				}
+			}
 		}
 		if !yamlNodesEqual(existing, wantVal) {
 			replaceMapValue(root, s.key, wantVal)
 			updated = append(updated, s.key)
+		}
+	}
+
+	// 3. Autonomia calibrada (cola en paralelo + ronda ligera en normal/bajo).
+	wantAut, err := parseSectionValue(BloqueAutonomia, "autonomia")
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if necesitaVentana {
+		setMapNode(wantAut, "ventana_max", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "80"})
+	}
+	if existingAut := findMapValue(root, "autonomia"); existingAut == nil {
+		root.Content = append(root.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "autonomia"},
+			wantAut,
+		)
+		added = append(added, "autonomia")
+	} else if existingAut.Kind == yaml.MappingNode {
+		autChanged := false
+		for i := 0; i+1 < len(wantAut.Content); i += 2 {
+			k := wantAut.Content[i].Value
+			if findMapValue(existingAut, k) == nil {
+				setMapNode(existingAut, k, cloneNode(wantAut.Content[i+1]))
+				autChanged = true
+			}
+		}
+		if autChanged {
+			updated = append(updated, "autonomia")
+		}
+	}
+
+	// 4. Exclusiones de UI en rutas.excluir_de_riesgo por perfil (solo si faltan).
+	if excl := defaultExcluirDeRiesgo(profile); len(excl) > 0 {
+		existingRutas := findMapValue(root, "rutas")
+		if existingRutas == nil {
+			rmap := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			setMapStringSlice(rmap, "excluir_de_riesgo", excl)
+			root.Content = append(root.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "rutas"},
+				rmap,
+			)
+			added = append(added, "rutas")
+		} else if existingRutas.Kind == yaml.MappingNode && findMapValue(existingRutas, "excluir_de_riesgo") == nil {
+			setMapStringSlice(existingRutas, "excluir_de_riesgo", excl)
+			updated = append(updated, "rutas.excluir_de_riesgo")
 		}
 	}
 
@@ -715,4 +830,67 @@ func topLevelKeys(raw []byte) (map[string]bool, error) {
 		keys[root.Content[i].Value] = true
 	}
 	return keys, nil
+}
+
+// defaultExcluirDeRiesgo returns conservative UI-layer exclusions per profile
+// so presentation views do not trigger false riesgo: alto escalations while
+// backend auth/payments/DTE paths remain 100% armored.
+func defaultExcluirDeRiesgo(profile string) []string {
+	switch profile {
+	case "laravel":
+		return []string{"resources/js/**", "resources/views/**"}
+	case "kmp-compose":
+		return []string{"**/ui/**", "**/*Screen.kt"}
+	default:
+		return nil
+	}
+}
+
+// configurarLocalReview configures gitignored .hoom/local.yaml with
+// `review: { same_provider: true }` on single-CLI machines when no `review:`
+// section exists yet. Never overwrites existing user review preferences.
+func configurarLocalReview(abs, providerName string, dryRun bool) (bool, string, error) {
+	principal := entorno.Principal(abs)
+	localPath := filepath.Join(principal, filepath.FromSlash(entorno.Ruta))
+	snippet := "review:\n  same_provider: true\n"
+
+	raw, err := os.ReadFile(localPath)
+	if err != nil && !os.IsNotExist(err) {
+		return false, "", fmt.Errorf("no se pudo leer %s: %w", entorno.Ruta, err)
+	}
+	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		keys, kerr := topLevelKeys(raw)
+		if kerr != nil {
+			return false, "", fmt.Errorf("%s invalido: %w", entorno.Ruta, kerr)
+		}
+		if keys["review"] {
+			return false, "", nil
+		}
+		next := string(raw)
+		if !strings.HasSuffix(next, "\n") {
+			next += "\n"
+		}
+		next += snippet
+		if !dryRun {
+			if _, gerr := hoomfs.EnsureIgnoredFiles(principal, hoomfs.LocalFiles...); gerr != nil {
+				return false, "", fmt.Errorf("no se pudo asegurar local.yaml en .hoom/.gitignore: %w", gerr)
+			}
+			if werr := os.WriteFile(localPath, []byte(next), 0o600); werr != nil {
+				return false, "", fmt.Errorf("no se pudo escribir %s: %w", entorno.Ruta, werr)
+			}
+		}
+		return true, fmt.Sprintf("agregado review.same_provider: true en %s (solo %s instalado en esta maquina)", entorno.Ruta, providerName), nil
+	}
+	if !dryRun {
+		if _, gerr := hoomfs.EnsureIgnoredFiles(principal, hoomfs.LocalFiles...); gerr != nil {
+			return false, "", fmt.Errorf("no se pudo asegurar local.yaml en .hoom/.gitignore: %w", gerr)
+		}
+		if mkerr := os.MkdirAll(filepath.Dir(localPath), 0o755); mkerr != nil {
+			return false, "", fmt.Errorf("no se pudo crear .hoom para %s: %w", entorno.Ruta, mkerr)
+		}
+		if werr := os.WriteFile(localPath, []byte(snippet), 0o600); werr != nil {
+			return false, "", fmt.Errorf("no se pudo escribir %s: %w", entorno.Ruta, werr)
+		}
+	}
+	return true, fmt.Sprintf("creado %s con review.same_provider: true (solo %s instalado en esta maquina)", entorno.Ruta, providerName), nil
 }

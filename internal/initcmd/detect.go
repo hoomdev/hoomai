@@ -178,14 +178,22 @@ func AdaptarGates(dir, profileName string, base map[string]manifest.Gate) (map[s
 	if n := adaptarSecurity(dir, gates); n != "" {
 		notas = append(notas, n)
 	}
-	aplicarDefaultsAGates(profileName, gates)
+	aplicarDefaultsAGates(dir, profileName, gates)
 	return gates, notas
 }
 
+// usaEntornoCompartido detects projects backed by a single shared container DB
+// (e.g. DDEV), where parallel worktrees should serialize the `test` gate while
+// still running lint/static/build gates concurrently.
+func usaEntornoCompartido(dir string) bool {
+	return dirExists(dir, ".ddev") || fileExists(dir, ".ddev/config.yaml")
+}
+
 // aplicarDefaultsAGates ensures every active (non-empty) gate configured by
-// `hoom init` gets the same conservative {threads} CPU limit and stack-level
-// aplica_en defaults that `hoom upgrade --defaults` applies to existing repos.
-func aplicarDefaultsAGates(profileName string, gates map[string]manifest.Gate) {
+// `hoom init` gets the same conservative {threads} CPU limit, stack-level
+// aplica_en and exclusive-gate defaults that `hoom upgrade --defaults` applies.
+func aplicarDefaultsAGates(dir, profileName string, gates map[string]manifest.Gate) {
+	compartido := usaEntornoCompartido(dir)
 	for name, g := range gates {
 		cmdVal := strings.TrimSpace(g.CmdStr())
 		if cmdVal == "" {
@@ -201,6 +209,9 @@ func aplicarDefaultsAGates(profileName string, gates map[string]manifest.Gate) {
 			if opt := aplicarLimiteHilos(*g.DiffCmd); opt != *g.DiffCmd {
 				g.DiffCmd = strPtr(opt)
 			}
+		}
+		if name == "test" && g.Exclusivo == nil && compartido {
+			g.Exclusivo = boolPtr(true)
 		}
 		if len(g.AplicaEn) == 0 {
 			if patrones := defaultAplicaEnParaGate(profileName, name, cmdVal); len(patrones) > 0 {

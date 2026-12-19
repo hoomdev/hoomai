@@ -56,7 +56,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/verifycmd"
 )
 
-var version = "0.19.0"
+var version = "0.19.1"
 
 // usage is assembled, not copied: the 'Flags de verify:' block IS
 // verifycmd.UsageText, so 'hoom help' and 'hoom verify --help' cannot
@@ -71,8 +71,10 @@ Comandos:
   init        Detecta el stack y las herramientas del proyecto; crea hoom.yaml + .hoom/
   upgrade     Actualiza un hoom.yaml existente: por defecto solo agrega secciones
               nuevas sin tocar gates ni rutas; con --defaults aplica tambien los
-              defaults rapidos de ahorro de tokens/CPU (gates, aplica_en, diff_cmd,
-              {threads}) y actualiza .hoom/agents/ [--defaults] [--dry-run] [dir]
+              defaults rapidos de ahorro de tokens/CPU (autonomia, rutas UI, gates,
+              aplica_en, diff_cmd, {threads}) y actualiza .hoom/agents/; con --rapido
+              aplica --defaults + umbral_producto=750 + --local (same_provider en
+              .hoom/local.yaml si solo hay 1 CLI) [--rapido] [--defaults] [--local] [--dry-run] [dir]
   verify      Ejecuta los gates del manifiesto y emite un veredicto
   report      Muestra historial y tendencia de veredictos
   check       Compara el arbol actual contra el ultimo veredicto (huella + verde)
@@ -407,13 +409,15 @@ func cmdInit(args []string) error {
 func cmdUpgrade(args []string) error {
 	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
 	dryRun := fs.Bool("dry-run", false, "muestra que cambiaria y los avisos sin modificar archivos")
-	defaults := fs.Bool("defaults", false, "aplica los defaults calibrados de ahorro de tokens, tiempos y gates rapidos ({threads}, aplica_en, diff_cmd) y actualiza .hoom/agents/")
+	defaults := fs.Bool("defaults", false, "aplica los defaults calibrados de ahorro de tokens, tiempos, autonomia, rutas UI y gates rapidos ({threads}, aplica_en, diff_cmd) y actualiza .hoom/agents/")
+	rapido := fs.Bool("rapido", false, "preset rapido en 1 comando: aplica --defaults + review.umbral_producto=750 + --local (same_provider local si solo hay 1 CLI)")
+	local := fs.Bool("local", false, "si esta maquina tiene un solo CLI con roles, configura .hoom/local.yaml con review.same_provider: true (y ventana_max: 80 si no soporta presupuesto USD)")
 	_ = fs.Parse(args)
 	dir := "."
 	if fs.NArg() > 0 {
 		dir = fs.Arg(0)
 	}
-	res, err := initcmd.Upgrade(dir, initcmd.UpgradeOptions{DryRun: *dryRun, Defaults: *defaults})
+	res, err := initcmd.Upgrade(dir, initcmd.UpgradeOptions{DryRun: *dryRun, Defaults: *defaults, Rapido: *rapido, Local: *local})
 	if err != nil {
 		return err
 	}
@@ -440,6 +444,13 @@ func cmdUpgrade(args []string) error {
 			fmt.Printf("hoom: [dry-run] se actualizarian los contratos en .hoom/agents/ y AGENTS.md\n")
 		} else {
 			fmt.Printf("hoom: contratos actualizados en .hoom/agents/ y AGENTS.md\n")
+		}
+	}
+	for _, note := range res.LocalNotes {
+		if *dryRun {
+			fmt.Printf("hoom: [dry-run] %s\n", note)
+		} else {
+			fmt.Printf("hoom: %s\n", note)
 		}
 	}
 	if len(res.Gitignored) > 0 {

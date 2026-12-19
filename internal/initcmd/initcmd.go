@@ -49,6 +49,19 @@ spec:
     alto: { palabras: 2000, criterios: 15, citas_por_criterio: 0 }
 `
 
+// BloqueAutonomia is the calibrated autonomy fast-lane block appended after
+// BloquePorRiesgo on `hoom init` and reconciled by `hoom upgrade --defaults`.
+// Keeps riesgo: alto 100% armored while enabling parallel queue + light rounds
+// for normal/bajo cards.
+const BloqueAutonomia = `# Autonomia calibrada: cola en paralelo y ronda ligera en tarjetas normal/bajo
+# (riesgo: alto sigue blindado con 4 lentes, refutador y test-writer ciego).
+autonomia:
+  reintentos_ante_rojo: 1
+  rondas_de_hallazgos: 1
+  concurrencia: 2
+  ronda_ligera_normal: true
+`
+
 // Run initializes dir. If profileName is empty the stack is auto-detected.
 //
 // proporcion-por-riesgo: after the gates it writes BloquePorRiesgo, as it
@@ -113,6 +126,9 @@ func Run(dir, projectName, profileName string) error {
 		if g.DiffCmdStr() != "" {
 			fmt.Fprintf(&b, "    diff_cmd: %q\n", g.DiffCmdStr())
 		}
+		if g.Exclusivo != nil {
+			fmt.Fprintf(&b, "    exclusivo: %v\n", *g.Exclusivo)
+		}
 		if len(g.AplicaEn) > 0 {
 			patrones := make([]string, len(g.AplicaEn))
 			for i, p := range g.AplicaEn {
@@ -130,6 +146,14 @@ func Run(dir, projectName, profileName string) error {
 	// the model of each role in levels and the topes of the spec, the same
 	// for every profile (proporcion-por-riesgo, CA-807)
 	b.WriteString(BloquePorRiesgo)
+	b.WriteString(BloqueAutonomia)
+	if excl := defaultExcluirDeRiesgo(profileName); len(excl) > 0 {
+		patrones := make([]string, len(excl))
+		for i, p := range excl {
+			patrones[i] = fmt.Sprintf("%q", p)
+		}
+		fmt.Fprintf(&b, "rutas:\n  excluir_de_riesgo: [%s]\n", strings.Join(patrones, ", "))
+	}
 	if err := os.WriteFile(target, []byte(b.String()), 0o644); err != nil {
 		return err
 	}
