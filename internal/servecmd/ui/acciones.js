@@ -203,7 +203,7 @@ function dialogoRol(c, a) {
   // el refutador arma su propio pedido: se muestra y no se edita
   const fijo = a.role === "refutador";
   const opciones = a.providers.map(p => `<option value="${esc(p.name)}"${p.ok ? "" : " disabled"}${p.default ? " selected" : ""}>
-      ${esc(nombreCLI(p.name))}${p.ok ? "" : ` — ${esc(p.why)}`}</option>`).join("");
+      ${esc(nombreCLI(p.name))}${p.ok ? (p.same_provider ? " (sesión nueva aislada)" : "") : ` — ${esc(p.why)}`}</option>`).join("");
   const avisos = [];
   if (reanuda) avisos.push(ex ? `Retoma la sesión <code>${esc(a.resume_id)}</code>.` : esc(ACC_NORMAL.retoma));
   if ((reanuda || a.id === "relanzar") && c.unsynced.length) avisos.push(esc(ACC_NORMAL.desdeComoQuedo));
@@ -258,6 +258,7 @@ function dialogoRol(c, a) {
     anterior = p;
     const budget = $("acc-budget");
     const notas = [];
+    if (p && p.same_provider && p.note) notas.push(p.note + ".");
     if (p && !p.budget) {
       budget.disabled = true;
       budget.value = "";
@@ -332,11 +333,34 @@ function dialogoAprobar(c, a) {
 
 function dialogoIntegrar(c, a) {
   const html = `<p>${esc(ACC_NORMAL.integrarTexto(c.item.titulo))}</p>
-    ${experto() ? `<p class="hint">Después, en la terminal: <code>git merge --no-ff hoom/${esc(c.slug)}</code></p>` : ""}`;
+    <div class="fld"><label for="int-modo">Cómo integrar</label><select id="int-modo">
+      <option value="merge" selected>Merge local (--no-ff) + archivar evidencia</option>
+      <option value="solo">Solo cerrar tarea (dejar rama hoom/${esc(c.slug)} para merge manual)</option>
+      <option value="pr">Push + abrir Pull Request (gh pr create)</option>
+    </select></div>
+    <label class="preg-opt" id="int-rama-wrap"><input type="checkbox" id="int-borrar-rama" checked><span>Borrar la rama local <code>hoom/${esc(c.slug)}</code> después del merge</span></label>
+    ${experto() ? `<p class="hint">Con merge local corre <code>git merge --no-ff hoom/${esc(c.slug)}</code> + sellado/archivo atómico (aborta limpio si hay conflicto).</p>` : ""}`;
   dialogo(`${etiquetaAccion(a)} · ${c.item.titulo}`, html, async () => {
-    await act(`/api/tasks/${encodeURIComponent(c.slug)}/done`);
+    const modo = $("int-modo").value;
+    const body = modo === "merge"
+      ? { merge: true, borrar_rama: Boolean($("int-borrar-rama") && $("int-borrar-rama").checked) }
+      : modo === "pr"
+        ? { pr: true }
+        : {};
+    const r = await act(`/api/tasks/${encodeURIComponent(c.slug)}/done`, body);
+    const res = r && r.result;
+    if (res && res.pr_url) return `PR creado: ${res.pr_url}`;
+    if (res && res.merged) return res.archived
+      ? `Integrada y archivados ${res.sealed_count} registros en ${res.archive_file}.`
+      : "Integrada en la rama base: la tarjeta pasa a Hecho.";
     return "Listo: la tarjeta pasa a Hecho.";
   }, "Integrar");
+  const sync = () => {
+    const wrap = $("int-rama-wrap");
+    if (wrap) wrap.style.display = $("int-modo").value === "merge" ? "" : "none";
+  };
+  $("int-modo").addEventListener("change", sync);
+  sync();
 }
 
 /* ---------- guardar y descartar ---------- */
@@ -406,14 +430,45 @@ function splitComas(raw) {
   return String(raw || "").split(",").map(s => s.trim()).filter(Boolean);
 }
 
-function dialogoNuevaTarjeta(padreSlug) {
+let _provCache = null;
+async function proveedoresDeRol() {
+  if (_provCache) return _provCache;
+  try {
+    const lista = await j("/api/providers");
+    _provCache = (lista || []).filter(p => p.installed && p.capabilities && p.capabilities.system_prompt);
+  } catch (_) {
+    _provCache = [];
+  }
+  return _provCache;
+}
+
+function opcionesReviewer(provs, actual) {
+  const opts = [`<option value="">Automático (otro provider si hay instalado)</option>`];
+  const vistos = new Set();
+  for (const p of provs) {
+    vistos.add(p.name);
+    opts.push(`<option value="${esc(p.name)}"${actual === p.name ? " selected" : ""}>${esc(nombreCLI(p.name))}</option>`);
+  }
+  if (actual && !vistos.has(actual)) {
+    opts.push(`<option value="${esc(actual)}" selected>${esc(actual)} (no instalado en esta máquina)</option>`);
+  }
+  return opts.join("");
+}
+
+async function dialogoNuevaTarjeta(padreSlug) {
+  const provs = await proveedoresDeRol();
+  const avisoUnico = provs.length === 1
+    ? `<div class="aviso">Solo tienes <b>${esc(nombreCLI(provs[0].name))}</b> instalado: la revisión correrá en una sesión nueva y aislada (sin historial ni memoria del writer).</div>`
+    : "";
   const titulo = padreSlug ? `Partir tarjeta · nueva subtarea de ${padreSlug}` : "Nueva tarjeta";
   const html = `
+    ${avisoUnico}
     <div class="fld"><label for="nt-titulo">Título</label><input id="nt-titulo" placeholder="Ej: Corazones y comentarios en recuerdos"></div>
     <div class="fld"><label for="nt-slug">Slug (opcional)</label><input id="nt-slug" placeholder="vacío: se deriva del título"></div>
     <div class="fld"><label for="nt-tipo">Tipo</label><select id="nt-tipo">
       <option value="feature">feature</option><option value="bug">bug</option><option value="refactor">refactor</option>
       <option value="seguridad">seguridad</option><option value="docs">docs</option><option value="test">test</option>
+      <option value="prototipo">prototipo (contrato liviano declarado)</option>
     </select></div>
     <div class="fld"><label for="nt-prio">Prioridad</label><select id="nt-prio">
       <option value="media">media</option><option value="alta">alta</option><option value="baja">baja</option>
@@ -423,6 +478,8 @@ function dialogoNuevaTarjeta(padreSlug) {
       <option value="bajo">bajo (1 lente)</option>
       <option value="alto">alto (4 lentes + medium bloquean)</option>
     </select></div>
+    <div class="fld"><label for="nt-rev-prov">Reviewer (CLI, opcional)</label><select id="nt-rev-prov">${opcionesReviewer(provs, "")}</select></div>
+    <div class="fld"><label for="nt-rev-mod">Modelo del reviewer (opcional)</label><input id="nt-rev-mod" placeholder="vacío: automático (ej: opus, fuerte, medio)"></div>
     <div class="fld"><label for="nt-bud">Presupuesto en USD (opcional)</label><input id="nt-bud" type="number" min="0" step="0.5" placeholder="vacío: sin tope"></div>
     <div class="fld"><label for="nt-auto">Piloto automático</label><select id="nt-auto">
       <option value="">manual</option><option value="hasta-humano">hasta-humano (requiere presupuesto)</option>
@@ -441,6 +498,8 @@ function dialogoNuevaTarjeta(padreSlug) {
     if ($("nt-slug").value.trim()) body.slug = $("nt-slug").value.trim();
     if ($("nt-bud").value.trim() !== "") body.presupuesto_usd = Number($("nt-bud").value);
     if ($("nt-auto").value) body.auto = $("nt-auto").value;
+    if ($("nt-rev-prov").value) body.reviewer_provider = $("nt-rev-prov").value;
+    if ($("nt-rev-mod").value.trim()) body.reviewer_model = $("nt-rev-mod").value.trim();
     const deps = splitComas($("nt-deps").value);
     if (deps.length) body.depende_de = deps;
     if ($("nt-padre").value.trim()) body.padre = $("nt-padre").value.trim();
@@ -450,12 +509,19 @@ function dialogoNuevaTarjeta(padreSlug) {
   }, "Crear tarjeta");
 }
 
-function dialogoAjustar(c) {
+async function dialogoAjustar(c) {
+  const provs = await proveedoresDeRol();
   const it = c.item || {};
   const rActual = it.riesgo || "normal";
   const autoActual = it.auto === "hasta-humano" ? "hasta-humano" : "no";
   const depsActual = (it.depende_de || []).join(", ");
+  const revProvActual = it.reviewer_provider || "";
+  const revModActual = it.reviewer_model || "";
+  const avisoEscalado = (c.evidence && c.evidence.riesgo === "alto" && rActual !== "alto")
+    ? `<div class="aviso">Riesgo efectivo <b>alto</b> (${esc(c.evidence.riesgo_motivo || "escalado por rutas de riesgo")}). Si los archivos disparadores son UI o no críticos, afina <code>rutas.excluir_de_riesgo</code> en <code>hoom.yaml</code>.</div>`
+    : "";
   const html = `
+    ${avisoEscalado}
     <div class="fld"><label for="aj-riesgo">Riesgo declarado</label><select id="aj-riesgo">
       <option value="bajo"${rActual === "bajo" ? " selected" : ""}>bajo</option>
       <option value="normal"${rActual === "normal" ? " selected" : ""}>normal</option>
@@ -466,6 +532,8 @@ function dialogoAjustar(c) {
       <option value="hasta-humano"${autoActual === "hasta-humano" ? " selected" : ""}>hasta-humano</option>
     </select></div>
     <div class="fld"><label for="aj-bud">Presupuesto en USD</label><input id="aj-bud" type="number" min="0" step="0.5" value="${it.presupuesto_usd != null ? esc(String(it.presupuesto_usd)) : ""}" placeholder="sin cambio"></div>
+    <div class="fld"><label for="aj-rev-prov">Reviewer (CLI, opcional)</label><select id="aj-rev-prov">${opcionesReviewer(provs, revProvActual)}</select></div>
+    <div class="fld"><label for="aj-rev-mod">Modelo del reviewer (opcional)</label><input id="aj-rev-mod" value="${esc(revModActual)}" placeholder="vacío: automático"></div>
     <div class="fld"><label for="aj-deps">Depende de (slugs separados por coma)</label><input id="aj-deps" value="${esc(depsActual)}" placeholder="vacío: sin dependencias"></div>
     <div class="fld"><label for="aj-tp">Tope palabras del spec (opcional; 0 = sin tope)</label><input id="aj-tp" type="number" min="0" value="${it.tope_palabras != null ? esc(String(it.tope_palabras)) : ""}"></div>
     <div class="fld"><label for="aj-tc">Tope criterios del spec (opcional; 0 = sin tope)</label><input id="aj-tc" type="number" min="0" value="${it.tope_criterios != null ? esc(String(it.tope_criterios)) : ""}"></div>
@@ -475,6 +543,8 @@ function dialogoAjustar(c) {
       riesgo: $("aj-riesgo").value,
       auto: $("aj-auto").value,
       depende_de: splitComas($("aj-deps").value),
+      reviewer_provider: $("aj-rev-prov").value,
+      reviewer_model: $("aj-rev-mod").value.trim(),
     };
     if ($("aj-bud").value.trim() !== "") body.presupuesto_usd = Number($("aj-bud").value);
     const tp = $("aj-tp").value.trim(), tc = $("aj-tc").value.trim(), mot = $("aj-mot").value.trim();
@@ -534,8 +604,9 @@ function dialogoResponder(c) {
     ${doc.resumen ? `<div class="aviso">${esc(doc.resumen)}</div>` : ""}
     ${qHtml}
     ${subHtml}
-    <div class="fld"><label for="pq-nota">Nota opcional para el arquitecto</label><textarea id="pq-nota" placeholder="Aclaraciones o límites extra..."></textarea></div>
-    <label class="preg-opt"><input type="checkbox" id="pq-cont" checked><span>Relanzar al arquitecto enseguida (usa --resume si el caché sigue caliente)</span></label>
+    <div class="fld"><label for="pq-nota">Nota opcional</label><textarea id="pq-nota" placeholder="Aclaraciones o límites extra..."></textarea></div>
+    <label class="preg-opt"><input type="checkbox" id="pq-cont" checked><span>Relanzar al rol enseguida (usa --resume si el caché sigue caliente)</span></label>
+    ${(doc.ronda || 1) < 2 ? `<label class="preg-opt"><input type="checkbox" id="pq-otra-ronda"><span>Permitir una 2ª ronda de aclaración si aún queda algo crítico ambiguo</span></label>` : ""}
     ${provHtml}`;
   dialogo(`Responder preguntas · ${c.item.titulo}`, html, async () => {
     const respuestas = {};
@@ -563,15 +634,47 @@ function dialogoResponder(c) {
       respuestas,
       nota: $("pq-nota").value.trim(),
       continuar: $("pq-cont").checked,
+      permitir_otra_ronda: Boolean($("pq-otra-ronda") && $("pq-otra-ronda").checked),
     };
     if ($("pq-prov") && $("pq-prov").value) body.provider = $("pq-prov").value;
     const r = await act(urlTarjeta(c) + "/responder", body);
     refrescarDespues();
-    return r.launch ? "Respuestas guardadas y arquitecto relanzado." : "Respuestas guardadas.";
+    return r.launch ? `Respuestas guardadas y ${r.launch.role || "rol"} relanzado.` : "Respuestas guardadas.";
   }, "Responder");
 }
 
+async function dialogoPilotoCola() {
+  let estado = { activa: false };
+  try { estado = await j("/api/piloto/cola"); } catch (_) {}
+  const aviso = estado.activa
+    ? `<div class="aviso">Ya hay un piloto de cola en curso. Espera a que termine antes de lanzar otro.</div>`
+    : `<div class="aviso">Nunca aprueba specs ni integra tareas: cada tarjeta se detiene en <b>Tu aprobación</b>, <b>Tu aceptación</b> o ante un rojo/tope.</div>`;
+  const html = `
+    ${aviso}
+    <div class="fld"><label for="pc-modo">Modo</label><select id="pc-modo">
+      <option value="cola">Cola autónoma (tarjetas con piloto hasta-humano)</option>
+      <option value="disenar">Diseñar lote de Backlog (arquitecto -> Tu aprobación)</option>
+      <option value="ambos">Cola autónoma + diseñar Backlog con pedido</option>
+    </select></div>
+    <div class="fld"><label for="pc-conc">Tarjetas en paralelo (concurrencia)</label><input id="pc-conc" type="number" min="1" max="8" value="2"></div>
+    <div class="fld"><label for="pc-usd">Tope global USD de esta corrida (opcional)</label><input id="pc-usd" type="number" min="0" step="0.5" placeholder="vacío: solo topes por tarjeta"></div>`;
+  dialogo("Piloto de cola", html, async () => {
+    const modo = $("pc-modo").value;
+    const body = {
+      concurrencia: Number($("pc-conc").value) || 2,
+      disenar: modo === "disenar" || modo === "ambos",
+      solo_disenar: modo === "disenar",
+    };
+    if ($("pc-usd").value.trim() !== "") body.max_usd = Number($("pc-usd").value);
+    const r = await act("/api/piloto/cola", body);
+    refrescarDespues();
+    return `Piloto de cola iniciado (concurrencia ${r.concurrencia}).`;
+  }, "Iniciar cola");
+}
+
 document.addEventListener("click", e => {
+  const pc = e.target.closest("[data-piloto-cola]");
+  if (pc) { dialogoPilotoCola(); return; }
   const nt = e.target.closest("[data-nueva-tarjeta]");
   if (nt) { dialogoNuevaTarjeta(""); return; }
   const pt = e.target.closest("[data-partir]");

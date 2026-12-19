@@ -93,8 +93,10 @@ func (c codex) Command(req Request) (Invocation, error) {
 	}
 	args = append(args, "--json")
 	if p.isolated {
-		// skips $CODEX_HOME/config.toml (MCP servers, profile, model and
-		// effort of the user); auth still comes from CODEX_HOME
+		// skips $CODEX_HOME/config.toml (MCP servers, profile, model, effort
+		// and user-enabled features such as memories, which defaults to false
+		// without config.toml as verified against codex features list); auth
+		// still comes from CODEX_HOME
 		args = append(args, "--ignore-user-config")
 	}
 	if p.model != "" {

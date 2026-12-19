@@ -38,6 +38,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/manifest"
+	"github.com/hoomdev/hoomai/internal/pilotocmd"
 	"github.com/hoomdev/hoomai/internal/profiles"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/report"
@@ -87,6 +88,10 @@ type Server struct {
 	launches  sync.WaitGroup
 	launchMu  sync.Mutex
 	launching map[string]bool // slug -> a launch of that card is being set up
+
+	colaMu     sync.Mutex
+	colaActiva bool
+	colaUltimo *pilotocmd.ColaResultado
 }
 
 type foreignLog struct {
@@ -351,6 +356,8 @@ func (s *Server) handler() (*http.ServeMux, []string) {
 	handle("POST /api/board/{slug}/discard", s.authed(s.discard))
 	handle("POST /api/board/{slug}/session", s.authed(s.session))
 	handle("GET /api/board/{slug}/terminal", s.terminal)
+	handle("GET /api/piloto/cola", s.estadoPilotoCola)
+	handle("POST /api/piloto/cola", s.authed(s.iniciarPilotoCola))
 
 	// --- cockpit: providers y runs headless. Los eventos de un run son
 	// NARRACION local (.hoom/runs/, fuera de huella y de Git); la evidencia
@@ -511,6 +518,26 @@ func (s *Server) handler() (*http.ServeMux, []string) {
 	}))
 
 	handle("POST /api/tasks/{slug}/done", s.authed(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Merge      bool `json:"merge"`
+			PR         bool `json:"pr"`
+			BorrarRama bool `json:"borrar_rama"`
+		}
+		if _, err := decodeStrict(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if body.Merge || body.PR {
+			res, err := taskcmd.IntegrarAtomico(s.m.Dir, r.PathValue("slug"), s.m.BaseBranch, taskcmd.IntegrarOpciones{
+				Merge: body.Merge, PR: body.PR, BorrarRama: body.BorrarRama,
+			})
+			if err != nil {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "result": res})
+			return
+		}
 		// El CLI decide; su rechazo viaja VERBATIM y la tarea queda abierta.
 		if err := taskcmd.Done(s.m.Dir, r.PathValue("slug"), s.m.BaseBranch, false); err != nil {
 			writeError(w, http.StatusConflict, err.Error())

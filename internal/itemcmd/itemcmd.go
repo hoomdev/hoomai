@@ -95,14 +95,14 @@ const AutoNo = "no"
 
 // UsageText is the exact usage block of `hoom item` and the single source of
 // that text.
-const UsageText = `Uso: hoom item add "<titulo>" [--tipo t] [--prioridad p] [--riesgo r] [--presupuesto-usd x] [--pedido "<texto>"] [--slug s] [--auto hasta-humano] [--depende-de a,b] [--padre <slug>] [--json]
+const UsageText = `Uso: hoom item add "<titulo>" [--tipo t] [--prioridad p] [--riesgo r] [--presupuesto-usd x] [--pedido "<texto>"] [--slug s] [--auto hasta-humano] [--depende-de a,b] [--padre <slug>] [--reviewer-provider <p>] [--reviewer-model <m>] [--json]
      hoom item list [--json]
      hoom item show <slug> [--json]
      hoom item save <slug> [--json]
-     hoom item set <slug> [--riesgo r] [--auto hasta-humano|no] [--presupuesto-usd x] [--tope-palabras n] [--tope-criterios n] [--motivo "<por que>"] [--depende-de a,b|ninguna] [--padre <slug>] [--json]
+     hoom item set <slug> [--riesgo r] [--auto hasta-humano|no] [--presupuesto-usd x] [--tope-palabras n] [--tope-criterios n] [--motivo "<por que>"] [--depende-de a,b|ninguna] [--padre <slug>] [--reviewer-provider <p|auto>] [--reviewer-model <m|auto>] [--json]
      hoom item backfill [--dry-run] [--json]
 
-  --tipo t             feature|bug|refactor|seguridad|docs|test (default feature)
+  --tipo t             feature|bug|refactor|seguridad|docs|test|prototipo (default feature)
   --prioridad p        alta|media|baja (default media)
   --riesgo r           bajo|normal|alto (default normal): cuanta review pide
                        la tarjeta (bajo: 1 lente salvo ruta de riesgo; alto:
@@ -163,10 +163,12 @@ type Request struct {
 	TopePalabras  *int
 	TopeCriterios *int
 	Motivo        *string
-	DependeDe     *[]string
-	Padre         *string
-	JSON          bool
-	DryRun        bool // backfill
+	DependeDe        *[]string
+	Padre            *string
+	ReviewerProvider *string
+	ReviewerModel    *string
+	JSON             bool
+	DryRun           bool // backfill
 }
 
 // SetResult is what `hoom item set` did, identical in text and JSON
@@ -204,8 +206,12 @@ type SetResult struct {
 	TopeCriteriosAntes *int   `json:"-"`
 	DependeDe          string `json:"depende_de,omitempty"`
 	DependeDeAntes     string `json:"-"`
-	Padre              string `json:"padre,omitempty"`
-	PadreAntes         string `json:"-"`
+	Padre                 string `json:"padre,omitempty"`
+	PadreAntes            string `json:"-"`
+	ReviewerProvider      string `json:"reviewer_provider,omitempty"`
+	ReviewerProviderAntes string `json:"-"`
+	ReviewerModel         string `json:"reviewer_model,omitempty"`
+	ReviewerModelAntes    string `json:"-"`
 }
 
 // Set is `hoom item set <slug> --riesgo r`: it changes only the riesgo of
@@ -305,12 +311,15 @@ func SetCambios(root, base, blockOn, slug string, c item.Cambios, rol string) (S
 		if cambiaElTope(c) {
 			return SetResult{}, errors.New("el tope del spec de una tarjeta lo cambia una persona, no un rol")
 		}
+		if c.ReviewerProvider != nil || c.ReviewerModel != nil {
+			return SetResult{}, errors.New("el reviewer de una tarjeta lo cambia una persona, no un rol")
+		}
 		if c.Auto != nil || c.PresupuestoUSD != nil {
 			return SetResult{}, fmt.Errorf("el piloto automatico y el presupuesto de una tarjeta los cambia una persona, no un rol")
 		}
 		return SetResult{}, fmt.Errorf("el riesgo de una tarjeta lo cambia una persona, no un rol")
 	}
-	if c.Riesgo == nil && c.Auto == nil && c.PresupuestoUSD == nil && !cambiaElTope(c) && c.DependeDe == nil && c.Padre == nil {
+	if c.Riesgo == nil && c.Auto == nil && c.PresupuestoUSD == nil && !cambiaElTope(c) && c.DependeDe == nil && c.Padre == nil && c.ReviewerProvider == nil && c.ReviewerModel == nil {
 		return SetResult{}, errors.New(faltaSet)
 	}
 	// a tope is refused before the item is looked for
@@ -342,7 +351,9 @@ func SetCambios(root, base, blockOn, slug string, c item.Cambios, rol string) (S
 		TopePalabras: despues.TopePalabras, TopeCriterios: despues.TopeCriterios, TopeMotivo: despues.TopeMotivo,
 		TopePalabrasAntes: antes.TopePalabras, TopeCriteriosAntes: antes.TopeCriterios,
 		DependeDe: strings.Join(despues.DependeDe, ","), DependeDeAntes: strings.Join(antes.DependeDe, ","),
-		Padre: despues.Padre, PadreAntes: antes.Padre}, nil
+		Padre: despues.Padre, PadreAntes: antes.Padre,
+		ReviewerProvider: despues.ReviewerProvider, ReviewerProviderAntes: antes.ReviewerProvider,
+		ReviewerModel: despues.ReviewerModel, ReviewerModelAntes: antes.ReviewerModel}, nil
 }
 
 // cambiaElTope says whether c touches the tope of the card's spec: a tope
@@ -389,6 +400,14 @@ func cambiosDe(req Request) item.Cambios {
 	if req.Padre != nil {
 		v := *req.Padre
 		c.Padre = &v
+	}
+	if req.ReviewerProvider != nil {
+		v := *req.ReviewerProvider
+		c.ReviewerProvider = &v
+	}
+	if req.ReviewerModel != nil {
+		v := *req.ReviewerModel
+		c.ReviewerModel = &v
 	}
 	return c
 }
@@ -464,6 +483,26 @@ func renderSet(w io.Writer, res SetResult) {
 			despues = "ninguno"
 		}
 		fmt.Fprintf(w, "padre de %s: %s -> %s%s\n", res.Slug, antes, despues, guardar)
+	}
+	if res.ReviewerProviderAntes != res.ReviewerProvider {
+		antes, despues := res.ReviewerProviderAntes, res.ReviewerProvider
+		if antes == "" {
+			antes = "automatico"
+		}
+		if despues == "" {
+			despues = "automatico"
+		}
+		fmt.Fprintf(w, "reviewer_provider de %s: %s -> %s%s\n", res.Slug, antes, despues, guardar)
+	}
+	if res.ReviewerModelAntes != res.ReviewerModel {
+		antes, despues := res.ReviewerModelAntes, res.ReviewerModel
+		if antes == "" {
+			antes = "automatico"
+		}
+		if despues == "" {
+			despues = "automatico"
+		}
+		fmt.Fprintf(w, "reviewer_model de %s: %s -> %s%s\n", res.Slug, antes, despues, guardar)
 	}
 }
 
@@ -597,10 +636,12 @@ func parseSet(args []string) (Request, error) {
 	motivo := fs.String("motivo", "", "por que cambia el tope del spec")
 	dependeDe := fs.String("depende-de", "", "dependencias separadas por coma (o 'ninguna' para quitar)")
 	padre := fs.String("padre", "", "slug de la tarjeta padre (o 'ninguno' para quitar)")
+	revProv := fs.String("reviewer-provider", "", "provider del reviewer (o 'auto' para automatico)")
+	revMod := fs.String("reviewer-model", "", "modelo o nivel del reviewer (o 'auto' para automatico)")
 	asJSON := fs.Bool("json", false, "emitir el resultado como JSON")
 	// an empty --presupuesto-usd is not a number above 0, an empty tope is
 	// not an integer and an empty --motivo is a blank one: set says so
-	ops, err := cliargs.OperandsVacios(fs, args, "item set", UsageText, 1, "presupuesto-usd", "tope-palabras", "tope-criterios", "motivo", "depende-de", "padre")
+	ops, err := cliargs.OperandsVacios(fs, args, "item set", UsageText, 1, "presupuesto-usd", "tope-palabras", "tope-criterios", "motivo", "depende-de", "padre", "reviewer-provider", "reviewer-model")
 	if err != nil {
 		return Request{}, err
 	}
@@ -613,9 +654,10 @@ func parseSet(args []string) (Request, error) {
 	conPresupuesto := dados["presupuesto-usd"]
 	conTope := dados["tope-palabras"] || dados["tope-criterios"] || dados["motivo"]
 	conDeps := dados["depende-de"] || dados["padre"]
+	conRev := dados["reviewer-provider"] || dados["reviewer-model"]
 	req.Riesgo = strings.TrimSpace(*r)
 	req.Auto = strings.TrimSpace(*auto)
-	if req.Riesgo == "" && req.Auto == "" && !conPresupuesto && !conTope && !conDeps {
+	if req.Riesgo == "" && req.Auto == "" && !conPresupuesto && !conTope && !conDeps && !conRev {
 		return Request{}, uso("item set", faltaSet)
 	}
 	if req.Riesgo != "" {
@@ -668,6 +710,20 @@ func parseSet(args []string) (Request, error) {
 		}
 		req.Padre = &p
 	}
+	if dados["reviewer-provider"] {
+		p := strings.TrimSpace(*revProv)
+		if p == "auto" || p == "automatico" {
+			p = ""
+		}
+		req.ReviewerProvider = &p
+	}
+	if dados["reviewer-model"] {
+		m := strings.TrimSpace(*revMod)
+		if m == "auto" || m == "automatico" {
+			m = ""
+		}
+		req.ReviewerModel = &m
+	}
 	return req, nil
 }
 
@@ -700,13 +756,15 @@ func parseAdd(args []string) (Request, error) {
 	auto := fs.String("auto", "", "piloto automatico: hasta-humano")
 	dependeDe := fs.String("depende-de", "", "dependencias separadas por coma")
 	padre := fs.String("padre", "", "slug de la tarjeta padre")
+	revProv := fs.String("reviewer-provider", "", "provider del reviewer (vacio = automatico)")
+	revMod := fs.String("reviewer-model", "", "modelo o nivel del reviewer (vacio = automatico)")
 	asJSON := fs.Bool("json", false, "emitir el item como JSON")
 	ops, err := cliargs.Operands(fs, args, "item add", UsageText, 1)
 	if err != nil {
 		return Request{}, err
 	}
 	d := item.Draft{Titulo: ops[0], Tipo: *tipo, Prioridad: *prioridad, Riesgo: *rsg, Pedido: *pedido, Slug: *slug, Auto: *auto,
-		DependeDe: splitSlugs(*dependeDe), Padre: *padre}
+		DependeDe: splitSlugs(*dependeDe), Padre: *padre, ReviewerProvider: *revProv, ReviewerModel: *revMod}
 	// Only a WRITTEN budget is one: its absence means "no cap", never 0.
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "presupuesto-usd" {
@@ -824,7 +882,7 @@ func Execute(root, base, blockOn string, req Request, stdout, stderr io.Writer) 
 		}
 		return nil
 	case SubSet:
-		if req.Auto != "" || req.PresupuestoUSD != nil || req.TopePalabras != nil || req.TopeCriterios != nil || req.Motivo != nil || req.DependeDe != nil || req.Padre != nil {
+		if req.Auto != "" || req.PresupuestoUSD != nil || req.TopePalabras != nil || req.TopeCriterios != nil || req.Motivo != nil || req.DependeDe != nil || req.Padre != nil || req.ReviewerProvider != nil || req.ReviewerModel != nil {
 			res, err := SetCambios(root, base, blockOn, req.Slug, cambiosDe(req), os.Getenv(runcmd.EnvRole))
 			if err != nil {
 				return err

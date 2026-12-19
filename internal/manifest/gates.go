@@ -125,11 +125,16 @@ func esMerge(clave *yaml.Node) bool {
 // validarClave is one key of gates.<g>: one of GateKeys, and aplica_en a
 // valid one.
 func validarClave(nombre, clave string, valor *yaml.Node) error {
-	if !containsKey(GateKeys, clave) {
+	if !containsKey(GateKeys, clave) && !containsKey(gateKeysExtra, clave) {
 		return fmt.Errorf(ErrGateClaveDesconocida, nombre, clave)
 	}
 	if clave == "aplica_en" {
 		return validarAplicaEn(nombre, valor)
+	}
+	if clave == "exclusivo" && !esNulo(sinAlias(valor)) {
+		if _, ok := boolYAML(sinAlias(valor)); !ok {
+			return fmt.Errorf("gates.%s.exclusivo: tiene que ser true o false", nombre)
+		}
 	}
 	return nil
 }

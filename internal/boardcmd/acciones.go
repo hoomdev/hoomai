@@ -9,6 +9,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/agents"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/modelos"
+	"github.com/hoomdev/hoomai/internal/preguntas"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/riesgo"
@@ -109,6 +110,9 @@ func columnActions(ev Evidence, c Card) []string {
 // (ciclo-lo-decide-hoom) and pedir-writer.
 func accionesDeColumna(ev Evidence, c Card) []string {
 	if c.Column != ColHecho && ev.Preguntas != nil && ev.Preguntas.Esperando() {
+		if rolDePreguntas(ev) == "writer" {
+			return []string{ActResponder, ActPedirWriter}
+		}
 		return []string{ActResponder, ActPedirArquitecto}
 	}
 	switch c.Column {
@@ -311,6 +315,37 @@ func proponerValores(ev Evidence, a *Action, queda *float64) {
 			a.Providers[i].Default = a.Providers[i].Name == e.Provider
 		}
 	}
+	// Card-level reviewer preference (main checkout) takes precedence over
+	// project hoom.yaml / local.yaml when set on the card.
+	if a.Role == "reviewer" {
+		if rp := strings.TrimSpace(ev.Item.ReviewerProvider); rp != "" && ok[rp] {
+			for i := range a.Providers {
+				a.Providers[i].Default = a.Providers[i].Name == rp
+			}
+			a.Origen.Provider = valores.OrigenTarjeta
+		}
+		if rm := strings.TrimSpace(ev.Item.ReviewerModel); rm != "" {
+			defProv := ""
+			for _, o := range a.Providers {
+				if o.Default {
+					defProv = o.Name
+					break
+				}
+			}
+			tr := modelos.Traducir(defProv, rm)
+			a.Model, a.Nivel = tr.Modelo, tr.Nivel
+			a.Origen.Model = valores.OrigenTarjeta
+			if a.Nivel != "" {
+				for i := range a.Providers {
+					a.Providers[i].Model = modelos.Traducir(a.Providers[i].Name, a.Nivel).Modelo
+				}
+			} else {
+				for i := range a.Providers {
+					a.Providers[i].Model = ""
+				}
+			}
+		}
+	}
 }
 
 // roleWhy disables a role action that cannot run now, in the contract's
@@ -329,6 +364,19 @@ func roleWhy(ev Evidence, c Card, a *Action) {
 		disable(a, fmt.Sprintf("se agoto el presupuesto de la tarjeta: se gastaron %s de %s USD",
 			money(spentOf(c.Spend)), money(*ev.Item.PresupuestoUSD)))
 		return
+	case a.Role == "reviewer" && strings.TrimSpace(ev.Item.ReviewerProvider) != "":
+		pinned := strings.TrimSpace(ev.Item.ReviewerProvider)
+		found := false
+		for _, p := range a.Providers {
+			if p.Name == pinned {
+				found = true
+				break
+			}
+		}
+		if !found {
+			disable(a, fmt.Sprintf("el reviewer fijado en la tarjeta (%q) no esta instalado en esta maquina", pinned))
+			return
+		}
 	}
 	ok := false
 	for _, p := range a.Providers {
@@ -394,7 +442,13 @@ func providerOptions(ev Evidence, c Card, a *Action) []ProviderOption {
 			o.OK, o.Why = false, fmt.Sprintf("quedan %s USD y %s necesita al menos %s USD por run",
 				money(perRun), info.Name, money(info.MinBudgetUSD))
 		case review && containsStr(writers, info.Name):
-			o.OK, o.Why = false, info.Name+" escribio el codigo: la revision tiene que ser de otro proveedor"
+			autorizado := ev.ReviewSameProvider || strings.EqualFold(strings.TrimSpace(ev.Item.ReviewerProvider), info.Name)
+			if autorizado {
+				o.SameProvider = true
+				o.Note = "mismo proveedor en sesion nueva y aislada (sin historial ni memoria del writer)"
+			} else {
+				o.OK, o.Why = false, info.Name+" escribio el codigo: la revision tiene que ser de otro proveedor"
+			}
 		}
 		out = append(out, o)
 	}
@@ -403,6 +457,16 @@ func providerOptions(ev Evidence, c Card, a *Action) []ProviderOption {
 		for i, o := range out {
 			if o.OK && o.Name == c.Interrupted.Provider {
 				def = i
+			}
+		}
+	}
+	// For reviewer, prefer a cross-provider OK option over a same-provider one
+	// unless the card explicitly pinned a provider (proponerValores handles that).
+	if def < 0 && review {
+		for i, o := range out {
+			if o.OK && !o.SameProvider {
+				def = i
+				break
 			}
 		}
 	}
@@ -427,7 +491,11 @@ func defaultPedido(ev Evidence, c Card, role string) string {
 			p += "\nPedido: " + pedido
 		}
 		if ev.Preguntas != nil && ev.Preguntas.Respondida() {
-			p += "\n\n" + ev.Preguntas.BloqueRespuestas() + "\nYa tenes las respuestas: escribi el spec completo en " + spec + " sin abrir otra ronda de preguntas."
+			if ev.Preguntas.PermitirOtraRonda && ev.Preguntas.Ronda < preguntas.MaxRondaAmpliada {
+				p += "\n\n" + ev.Preguntas.BloqueRespuestas() + "\nYa tenes las respuestas: escribi el spec completo en " + spec + " (solo si aun queda una ambiguedad critica podes abrir una ronda 2 con permitir_otra_ronda: true)."
+			} else {
+				p += "\n\n" + ev.Preguntas.BloqueRespuestas() + "\nYa tenes las respuestas: escribi el spec completo en " + spec + " sin abrir otra ronda de preguntas."
+			}
 		}
 		return p
 	case "test-writer":
@@ -440,13 +508,41 @@ func defaultPedido(ev Evidence, c Card, role string) string {
 		if c.Column == ColReview && len(c.Evidence.BlockingFindings) > 0 {
 			return PedidoCorreccion(c.Evidence.BlockingFindings)
 		}
-		return "Implementa " + spec + " hasta que hoom verify --spec " + spec + " de verde."
+		p := "Implementa " + spec + " hasta que hoom verify --spec " + spec + " de verde."
+		if ev.Preguntas != nil && ev.Preguntas.Respondida() && rolDePreguntas(ev) == "writer" {
+			p += "\n\n" + ev.Preguntas.BloqueRespuestas() + "\nYa tenes las respuestas de bloqueo: continua la implementacion sin abrir otra pausa de preguntas."
+		}
+		return p
 	case "refutador":
 		// the refutador builds its own pedido: the next round's, with the
 		// blocking findings no refutador received
 		if ids := sinRefutar(ev); len(ids) > 0 {
 			return PedidoRondaRefutador(c.Rondas.Hechas+1, ev.Item.Slug, ids)
 		}
+	}
+	return ""
+}
+
+// rolDePreguntas returns the role that left the card's current questions:
+// the explicit Rol field of .preguntas.yaml if present, else the role of the
+// newest StatusWaitingAnswers envelope.
+func rolDePreguntas(ev Evidence) string {
+	if ev.Preguntas != nil && strings.TrimSpace(ev.Preguntas.Rol) != "" {
+		return strings.TrimSpace(ev.Preguntas.Rol)
+	}
+	var best *envelope.Record
+	for i := range ev.Envelopes {
+		rec := ev.Envelopes[i].Record
+		if rec.Status != envelope.StatusWaitingAnswers || rec.Role == "" {
+			continue
+		}
+		if best == nil || rec.EndedAt.After(best.EndedAt) || rec.StartedAt.After(best.StartedAt) {
+			r := rec
+			best = &r
+		}
+	}
+	if best != nil {
+		return best.Role
 	}
 	return ""
 }

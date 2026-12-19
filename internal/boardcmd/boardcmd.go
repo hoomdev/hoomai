@@ -223,6 +223,15 @@ type Evidence struct {
 
 	// Preguntas is .hoom/specs/<slug>.preguntas.yaml when present and valid.
 	Preguntas *preguntas.Documento `json:"-"`
+
+	// ReviewSameProvider is true when project hoom.yaml (review.same_provider)
+	// or machine-local .hoom/local.yaml explicitly authorizes isolated
+	// same-provider review.
+	ReviewSameProvider bool `json:"-"`
+
+	// UmbralProducto is review.umbral_producto from project hoom.yaml
+	// (0 = default reviewcmd.UmbralLineas = 400).
+	UmbralProducto int `json:"-"`
 }
 
 // ReviewTail is what changed in the card's tree after a review reached its
@@ -477,6 +486,10 @@ type ProviderOption struct {
 	// this provider. "" otherwise, and for a provider that receives no
 	// model.
 	Model string `json:"model,omitempty"`
+	// SameProvider is true on a reviewer option when the provider also wrote
+	// code and isolated same-provider review was explicitly authorized.
+	SameProvider bool   `json:"same_provider,omitempty"`
+	Note         string `json:"note,omitempty"`
 }
 
 // Drop is what dropping the card on one column does: the action it opens,
@@ -527,6 +540,13 @@ type Providers struct {
 	// Declared: the providers of the item's interactive sessions, distinct,
 	// in order of appearance.
 	Declared []string `json:"declared"`
+	// Independencia is the honest independence level recorded by the latest
+	// review (cruzada | cruzada-declarada | mismo-provider-otro-modelo |
+	// mismo-provider-mismo-modelo | desconocida).
+	Independencia string `json:"independencia,omitempty"`
+	// SesionAislada reports whether isolated session was verified on the
+	// latest review record.
+	SesionAislada *bool `json:"sesion_aislada,omitempty"`
 }
 
 // CardEvidence is the evidence meter: every segment is something that can be
@@ -551,6 +571,9 @@ type CardEvidence struct {
 	// (lo-archivado-se-lee). Not in the JSON: review_id already names it.
 	ReviewRuta       string   `json:"-"`
 	BlockingFindings []string `json:"blocking_findings"`
+	// ReadyKind is taskcmd.Ready's machine-readable failure kind when the
+	// task is not yet ready to close (e.g. "sin-cierre"); "" when ready.
+	ReadyKind string `json:"ready_kind,omitempty"`
 	// Riesgo is the card's riesgo (riesgo-efectivo-y-tamano, «El riesgo de
 	// una tarjeta»): finding.RiesgoDeTarjeta of its newest verdict and its
 	// item now, the higher of the verdict's riesgo.efectivo and the declared

@@ -187,7 +187,7 @@ function tarjeta(c) {
   // .tacc queda vacío: lo llena acciones.js con lo que trae actions
   return `<div class="tcard-wrap" data-slug="${esc(c.slug)}"><button class="tcard${c.needs_decision ? " need" : ""}" data-slug="${esc(c.slug)}">
     <span class="t">${esc(it.titulo)}</span>
-    <span class="meta">${esc(it.tipo)} · prioridad ${esc(it.prioridad)}${experto() ? ` · <code>${esc(c.slug)}</code>` : ""}${piloto(it)}${depsChip(c)}${pregChip(c)}${insignia(c)}</span>
+    <span class="meta">${esc(it.tipo)} · prioridad ${esc(it.prioridad)}${experto() ? ` · <code>${esc(c.slug)}</code>` : ""}${protoChip(it)}${piloto(it)}${depsChip(c)}${pregChip(c)}${insignia(c)}</span>
     ${medidor(c)}
     ${subestados(c)}
     <span class="why">${motivo(c)}</span>
@@ -208,6 +208,11 @@ function pregChip(c) {
   if (!p || p.respondida_en) return "";
   const n = (p.preguntas || []).length;
   return ` <span class="tpilot">? ${n || 1} preg.</span>`;
+}
+
+function protoChip(it) {
+  return it && it.tipo === "prototipo"
+    ? ` <span class="warnmark" title="modo prototipo declarado: 1 lente, sin mutation; no certifica producción">PROTOTIPO</span>` : "";
 }
 
 // el chip de la cinta: la tarjeta sigue sola entre dos firmas tuyas
@@ -305,7 +310,15 @@ function logos(p) {
     const modelo = p.reviewer_model || "sin registrar", esfuerzo = p.reviewer_effort || "sin registrar";
     out.push(`<span title="revisó: ${esc(p.reviewer)} · modelo ${esc(modelo)} · esfuerzo ${esc(esfuerzo)}">🔎 ${marca(p.reviewer)} <small>${esc(modelo)} · ${esc(esfuerzo)}</small></span>`);
   }
-  if (p.cross === "no-cruzada") out.push(`<span class="warnmark" title="la misma CLI escribió y revisó (--same-provider)">misma CLI</span>`);
+  if (p.independencia === "mismo-provider-otro-modelo") {
+    const nota = p.sesion_aislada === false ? "sin aislamiento" : "sesión aislada";
+    out.push(`<span class="warnmark" title="misma CLI con distinto modelo (${esc(nota)})">misma CLI · otro modelo (${esc(nota)})</span>`);
+  } else if (p.independencia === "mismo-provider-mismo-modelo") {
+    const nota = p.sesion_aislada === false ? "sin aislamiento" : "sesión aislada";
+    out.push(`<span class="warnmark" title="misma CLI y mismo modelo (${esc(nota)})">misma CLI · mismo modelo (${esc(nota)})</span>`);
+  } else if (p.cross === "no-cruzada") {
+    out.push(`<span class="warnmark" title="la misma CLI escribió y revisó (--same-provider)">misma CLI</span>`);
+  }
   if (p.cross === "cruzada-declarada") out.push(`<span class="warnmark" title="el writer solo está declarado por una sesión interactiva">cruzada (declarada)</span>`);
   if (p.reviewer && p.cross === "desconocida") out.push(`<span class="warnmark" title="ningún registro dice quién escribió: no se sabe si la revisión fue cruzada">cruzada sin confirmar</span>`);
   return out.join(" ");

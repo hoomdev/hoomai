@@ -32,6 +32,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/agentcmd"
 	"github.com/hoomdev/hoomai/internal/agents"
 	"github.com/hoomdev/hoomai/internal/encierro"
+	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/gitx"
@@ -97,6 +98,15 @@ const (
 	// card declares interactive sessions and the reviewer is none of them. It
 	// is never promoted to CrossYes.
 	CrossDeclared = "cruzada-declarada"
+)
+
+// Honest independence levels recorded in Record.Independencia / Result.Independencia.
+const (
+	IndepCruzada                  = "cruzada"
+	IndepCruzadaDeclarada         = "cruzada-declarada"
+	IndepMismoProviderOtroModelo  = "mismo-provider-otro-modelo"
+	IndepMismoProviderMismoModelo = "mismo-provider-mismo-modelo"
+	IndepDesconocida              = "desconocida"
 )
 
 // Options is one review invocation.
@@ -711,8 +721,9 @@ func ultimaEncadenable(dir, task, hasta, head string) (Record, bool) {
 // riesgo-efectivo-y-tamano): the effective riesgo and the lines of producto
 // of the whole change and, with a range, of the range.
 type medidaDelCambio struct {
-	riesgo   riesgo.Evaluacion // of the whole change: the one the record keeps
-	producto int
+	riesgo      riesgo.Evaluacion // of the whole change: the one the record keeps
+	producto    int
+	tarjetaTipo string
 	// cl is the merge-base classifier used to measure the change and split
 	// product files from tests in review evidence.
 	cl riesgo.Clasificador
@@ -748,7 +759,7 @@ func medirCambio(root, dir, baseSHA string, rng rango, git gitx.Info, opt Option
 		return medidaDelCambio{}, fmt.Errorf("no pude medir el cambio contra la base: %v", err)
 	}
 	m := medidaDelCambio{riesgo: cl.Evaluar(tarjeta, archivosDe(lineas)), producto: cl.Medir(lineas).Producto,
-		cl: cl, archivos: gitx.ArchivosConBorrados(git.ChangedFiles, lineas)}
+		tarjetaTipo: tarjeta.Tipo, cl: cl, archivos: gitx.ArchivosConBorrados(git.ChangedFiles, lineas)}
 	if rng.conRango {
 		rangoArchivos := archivosDe(rng.lineas)
 		propio := cl.Evaluar(tarjeta, rangoArchivos).Efectivo
@@ -756,7 +767,7 @@ func medirCambio(root, dir, baseSHA string, rng rango, git gitx.Info, opt Option
 		m.rangoEfectivo = riesgo.Mayor(m.riesgo.Efectivo, propio)
 		m.rangoProducto = cl.Medir(rng.lineas).Producto
 		for _, f := range rangoArchivos {
-			if c := cl.Clase(f); (c == riesgo.ClaseProducto || c == riesgo.ClasePrueba) && riesgo.CoincideAlguno(cl.Rutas.DeRiesgo, f) {
+			if c := cl.Clase(f); (c == riesgo.ClaseProducto || c == riesgo.ClasePrueba) && riesgo.EsRutaDeRiesgo(cl.Rutas, f) {
 				m.rangoTocaRiesgo = true
 				break
 			}
@@ -812,12 +823,12 @@ func tarjetaDeLaReview(root string, opt Options) riesgo.Tarjeta {
 // deltaLentes (the lenses with blocking findings in the previous review, or
 // LentesDeUnaDelta when none). It also says the lenses the rule asks for,
 // which a hand-picked lens must cover for the review not to be parcial.
-func lentesDe(rng rango, m medidaDelCambio, explicit string, deltaLentes []string) (lentes []string, motivo string, regla []string, err error) {
+func lentesDe(rng rango, m medidaDelCambio, explicit string, deltaLentes []string, umbral int) (lentes []string, motivo string, regla []string, err error) {
 	if !rng.conRango {
-		if regla, _, err = ReglaDeLentes(m.archivos, m.producto, m.riesgo.Efectivo, ""); err != nil {
+		if regla, _, err = ReglaDeLentesConUmbral(m.archivos, m.producto, m.riesgo.Efectivo, "", umbral); err != nil {
 			return nil, "", nil, err
 		}
-		lentes, motivo, err = ReglaDeLentes(m.archivos, m.producto, m.riesgo.Efectivo, explicit)
+		lentes, motivo, err = ReglaDeLentesConUmbral(m.archivos, m.producto, m.riesgo.Efectivo, explicit, umbral)
 		return lentes, motivo, regla, err
 	}
 	d12 := rng.desde[:12]
@@ -831,11 +842,11 @@ func lentesDe(rng rango, m medidaDelCambio, explicit string, deltaLentes []strin
 		if rangoRiesgo == "" {
 			rangoRiesgo = m.rangoEfectivo
 		}
-		lr, mr, err := ReglaDeLentes(rng.medida.ChangedFiles, m.rangoProducto, rangoRiesgo, "")
+		lr, mr, err := ReglaDeLentesConUmbral(rng.medida.ChangedFiles, m.rangoProducto, rangoRiesgo, "", umbral)
 		if err != nil {
 			return nil, "", nil, err
 		}
-		lw, mw, err := ReglaDeLentes(m.archivos, m.producto, m.riesgo.Efectivo, "")
+		lw, mw, err := ReglaDeLentesConUmbral(m.archivos, m.producto, m.riesgo.Efectivo, "", umbral)
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -858,7 +869,7 @@ func lentesDe(rng rango, m medidaDelCambio, explicit string, deltaLentes []strin
 		}
 	}
 	if strings.TrimSpace(explicit) != "" {
-		lentes, motivo, err = ReglaDeLentes(m.archivos, m.producto, m.riesgo.Efectivo, explicit)
+		lentes, motivo, err = ReglaDeLentesConUmbral(m.archivos, m.producto, m.riesgo.Efectivo, explicit, umbral)
 		return lentes, motivo, regla, err
 	}
 	return regla, motivo, regla, nil
@@ -982,32 +993,61 @@ func politicaEnMergeBase(dir, mb string) (*manifest.ReviewPolicy, error) {
 	return pol, nil
 }
 
-// resolveOptions fills what the caller left empty from the `review:` section
-// of the base's hoom.yaml: explicit option > hoom.yaml of the base > empty.
+// resolveOptions fills what the caller left empty from the card's reviewer
+// settings (main checkout), the `review:` section of the base's hoom.yaml,
+// and finally `.hoom/local.yaml`: explicit > card > hoom.yaml base > local.yaml.
 // same_provider only ever permits: it never turns a cross review into a
 // non-cross one.
-func resolveOptions(opt Options, r *manifest.ReviewPolicy) Options {
+func resolveOptions(opt Options, cardProv, cardModel string, r *manifest.ReviewPolicy, loc *entorno.ReviewLocal) Options {
 	opt.Provider, opt.Model, opt.Effort = strings.TrimSpace(opt.Provider), strings.TrimSpace(opt.Model), strings.TrimSpace(opt.Effort)
-	if r == nil {
-		return opt
+	cardProv, cardModel = strings.TrimSpace(cardProv), strings.TrimSpace(cardModel)
+	if opt.Provider == "" && cardProv != "" {
+		opt.Provider = cardProv
 	}
-	if opt.Provider == "" {
-		opt.Provider = strings.TrimSpace(r.Provider)
+	if opt.Model == "" && cardModel != "" {
+		opt.Model = cardModel
 	}
-	if opt.Model == "" {
-		opt.Model = strings.TrimSpace(r.Model)
+	if r != nil {
+		if opt.Provider == "" {
+			opt.Provider = strings.TrimSpace(r.Provider)
+		}
+		if opt.Model == "" {
+			opt.Model = strings.TrimSpace(r.Model)
+		}
+		if opt.Effort == "" {
+			opt.Effort = strings.TrimSpace(r.Effort)
+		}
+		if opt.Timeout <= 0 {
+			opt.Timeout = r.Timeout
+		}
+		if !opt.SameProviderSet && r.SameProvider != nil && *r.SameProvider {
+			opt.SameProvider = true
+		}
+		if opt.Concurrency <= 0 {
+			opt.Concurrency = r.ConcurrenciaOrDefault()
+		}
 	}
-	if opt.Effort == "" {
-		opt.Effort = strings.TrimSpace(r.Effort)
+	if loc != nil {
+		if opt.Provider == "" && strings.TrimSpace(loc.Provider) != "" {
+			opt.Provider = strings.TrimSpace(loc.Provider)
+		}
+		if opt.Model == "" && strings.TrimSpace(loc.Model) != "" {
+			opt.Model = strings.TrimSpace(loc.Model)
+		}
+		// local.yaml only authorizes same_provider when neither explicit flags
+		// nor the project's base hoom.yaml explicitly set same_provider.
+		baseDecided := r != nil && r.SameProvider != nil
+		if !opt.SameProviderSet && !baseDecided && loc.SameProvider != nil && *loc.SameProvider {
+			opt.SameProvider = true
+		}
 	}
-	if opt.Timeout <= 0 {
-		opt.Timeout = r.Timeout
-	}
-	if !opt.SameProviderSet && r.SameProvider != nil && *r.SameProvider {
-		opt.SameProvider = true
-	}
-	if opt.Concurrency <= 0 {
-		opt.Concurrency = r.ConcurrenciaOrDefault()
+	// If a human explicitly pinned reviewer_provider on the card (read from
+	// main checkout) and neither explicit --same-provider=false nor base
+	// same_provider: false forbade it, honor that card's choice.
+	if !opt.SameProviderSet && cardProv != "" && strings.EqualFold(opt.Provider, cardProv) {
+		if r == nil || r.SameProvider == nil || *r.SameProvider {
+			opt.SameProvider = true
+		}
 	}
 	return opt
 }
@@ -1129,10 +1169,14 @@ type Result struct {
 	// text as Reason. The text output of `hoom review` carries the line
 	// `riesgo: <efectivo> (<motivo>)` (riesgo.LineaRiesgo), always with the
 	// motivo, whether or not the declared riesgo differs.
-	Riesgo          string `json:"riesgo"`
-	RiesgoDeclarado string `json:"riesgo_declarado,omitempty"`
-	RiesgoMotivo    string `json:"riesgo_motivo,omitempty"`
-	LentesMotivo    string `json:"lentes_motivo,omitempty"`
+	Riesgo                  string `json:"riesgo"`
+	RiesgoDeclarado         string `json:"riesgo_declarado,omitempty"`
+	RiesgoMotivo            string `json:"riesgo_motivo,omitempty"`
+	LentesMotivo            string `json:"lentes_motivo,omitempty"`
+	Independencia           string `json:"independencia,omitempty"`
+	WriterModel             string `json:"writer_model,omitempty"`
+	WriterSessionID         string `json:"writer_session_id,omitempty"`
+	SesionAisladaVerificada *bool  `json:"sesion_aislada_verificada,omitempty"`
 }
 
 // Lenses applies contract 06's rule over EVIDENCE, not over judgement. The
@@ -1201,6 +1245,15 @@ func Lenses(git gitx.Info, explicit string) ([]string, string, error) {
 // `; una delta no corre readability`. A delta whose range touches a risk
 // path runs risk: the whole change is then alto.
 func ReglaDeLentes(files []string, producto int, efectivo, explicit string) ([]string, string, error) {
+	return ReglaDeLentesConUmbral(files, producto, efectivo, explicit, UmbralLineas)
+}
+
+// ReglaDeLentesConUmbral applies ReglaDeLentes with a configurable product-line
+// threshold (review.umbral_producto in hoom.yaml; <= 0 defaults to UmbralLineas).
+func ReglaDeLentesConUmbral(files []string, producto int, efectivo, explicit string, umbral int) ([]string, string, error) {
+	if umbral <= 0 {
+		umbral = UmbralLineas
+	}
 	if err := riesgo.Validar(efectivo); err != nil {
 		return nil, "", err
 	}
@@ -1219,8 +1272,12 @@ func ReglaDeLentes(files []string, producto int, efectivo, explicit string) ([]s
 		return Lentes, MotivoRiesgoAlto, nil
 	case efectivo == riesgo.Bajo:
 		return []string{LenteDominante}, MotivoRiesgoBajo, nil
-	case producto > UmbralLineas:
-		return append([]string(nil), LentesNormalGrande...), fmt.Sprintf(MotivoProductoGrande, producto), nil
+	case producto > umbral:
+		mot := fmt.Sprintf("%d lineas de producto (>%d): risk y reliability", producto, umbral)
+		if umbral == UmbralLineas {
+			mot = fmt.Sprintf(MotivoProductoGrande, producto)
+		}
+		return append([]string(nil), LentesNormalGrande...), mot, nil
 	}
 	return []string{LenteDominante}, MotivoEstandar, nil
 }
@@ -1329,8 +1386,13 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	politica, polErr := politicaEnMergeBase(dir, rng.mb)
+	umbral := UmbralLineas
+	if polErr == nil && politica != nil {
+		umbral = politica.UmbralProductoOrDefault()
+	}
 	deltaLentes := lentesParaDelta(root, dir, baseSHA, rng, medida, opt)
-	lentes, motivo, regla, err := lentesDe(rng, medida, opt.Lens, deltaLentes)
+	lentes, motivo, regla, err := lentesDe(rng, medida, opt.Lens, deltaLentes, umbral)
 	if err != nil {
 		return Result{}, err
 	}
@@ -1372,6 +1434,14 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 			git.Insertions, git.Deletions, rng.baseNombre)
 	}
 	fmt.Fprintf(w, "  %s\n", medida.riesgo.Linea())
+	if medida.riesgo.Efectivo == riesgo.Alto && medida.riesgo.Declarado != riesgo.Alto {
+		if disp := medida.cl.RutasDisparadoras(medida.archivos); len(disp) > 0 {
+			fmt.Fprintf(w, "  rutas       escalado por: %s (si es UI/no critico, afina rutas.excluir_de_riesgo en hoom.yaml)\n", strings.Join(disp, ", "))
+		}
+	}
+	if medida.tarjetaTipo == riesgo.TipoPrototipo {
+		notas = append(notas, "modo prototipo declarado: validacion temprana (1 lente), no certifica produccion")
+	}
 	for _, aviso := range []string{rng.avisoBase, rng.avisoSeparacion} {
 		if aviso != "" {
 			fmt.Fprintf(w, "  aviso: %s\n", aviso)
@@ -1384,11 +1454,15 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 	}
 	fmt.Fprintf(w, "  lentes      %s (%s)\n", strings.Join(lentes, ", "), motivo)
 
-	politica, err := politicaEnMergeBase(dir, rng.mb)
-	if err != nil {
-		return res, err
+	if polErr != nil {
+		return res, polErr
 	}
-	opt = resolveOptions(opt, politica)
+	cardProv, cardModel, err := item.ReviewerDe(root, taskOf(opt))
+	if err != nil {
+		return res, fmt.Errorf("el item de la tarea %q no se puede leer (%v): sin el, no se sabe su reviewer. Accion: arreglalo y vuelve a revisar", taskOf(opt), err)
+	}
+	localRev, _ := entorno.LeerReview(root)
+	opt = resolveOptions(opt, cardProv, cardModel, politica, localRev)
 
 	contract, err := contratoEnMergeBase(dir, rng.mb, role)
 	if err != nil {
@@ -1403,10 +1477,25 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	// If the card explicitly pinned a reviewer_provider that is not installed
+	// on this machine, fail clearly before preparing evidence.
+	if cardProv != "" && strings.EqualFold(prov.Name(), cardProv) {
+		instalado := false
+		for _, info := range providers.Detect() {
+			if info.Name == prov.Name() && info.Installed {
+				instalado = true
+				break
+			}
+		}
+		if !instalado {
+			return res, fmt.Errorf("el reviewer fijado en la tarjeta (%q) no esta instalado en esta maquina (mira 'hoom providers')", cardProv)
+		}
+	}
 	// a level is translated with the review's provider before any pass
 	// (proporcion-por-riesgo): no pass receives a level
 	traduccion := modelos.Traducir(prov.Name(), opt.Model)
 	opt.Model, res.Nivel = traduccion.Modelo, traduccion.Nivel
+	res.Independencia = independenciaDe(res.Cross, res.WriterModel, opt.Model)
 	if res.Cross == CrossNo && !opt.SameProvider {
 		fmt.Fprintf(w, "  el mismo modelo que escribio no puede ser el que revisa: elegi otro provider\n"+
 			"  (mira 'hoom providers') o asumilo con: hoom review --provider %s --same-provider\n"+
@@ -1419,6 +1508,11 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 		return res, err
 	}
 	imprimirEncabezado(w, opt, res.Nivel, isolated, tope, ev)
+	if res.Cross == CrossNo && !isolated {
+		aviso := "review con el mismo provider sin aislamiento (review.isolated: false): puede heredar memoria personal o MCP del writer; activa review.isolated: true"
+		fmt.Fprintf(w, "  aviso: %s\n", aviso)
+		notas = append(notas, aviso)
+	}
 	res.Model, res.Effort, res.Isolated = opt.Model, opt.Effort, isolated
 	res.EvidenceBytes, res.EvidenceSHA256 = ev.Bytes, ev.SHA256
 	if ev.Over {
@@ -1632,6 +1726,17 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 			}
 		}
 	}
+	// Audit isolated session: every pass must run in a session distinct from
+	// the writer's session id when known.
+	for _, p := range res.Passes {
+		if res.WriterSessionID != "" && p.SessionID != "" && p.SessionID == res.WriterSessionID {
+			return terminar("no-entregable", 1, "aislamiento",
+				fmt.Sprintf("la sesion del reviewer (%s) coincide con la del writer: sesion no aislada", p.SessionID)), nil
+		}
+	}
+	verificada := isolated
+	res.SesionAisladaVerificada = &verificada
+
 	// The trace of the review, clean or not: without it a review that found
 	// nothing would leave nothing on disk, and the board could not tell it
 	// from a review that never happened.
@@ -1647,7 +1752,9 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 		Base: rng.baseNombre, BaseIntegrada: rng.integrada,
 		Riesgo: res.Riesgo, RiesgoDeclarado: res.RiesgoDeclarado,
 		RiesgoMotivo: res.RiesgoMotivo, LentesMotivo: res.LentesMotivo,
-		Encierro: nivel,
+		Encierro: nivel, Independencia: res.Independencia,
+		WriterModel: res.WriterModel, WriterSessionID: res.WriterSessionID,
+		SesionAisladaVerificada: res.SesionAisladaVerificada,
 	})
 	res.Notes = notas
 	if len(usos) == 0 {
@@ -1891,6 +1998,8 @@ func elegirReviewer(w io.Writer, res *Result, root, dir, provider string) (provi
 	writer, hayWriter := writerOf(root, dir)
 	if hayWriter {
 		res.Writer = writer.Provider
+		res.WriterModel = writer.Model
+		res.WriterSessionID = writer.ProviderSessionID
 	}
 	evitar := append([]string{}, res.WritersDeclared...)
 	if res.Writer != "" {
@@ -1924,6 +2033,25 @@ func elegirReviewer(w io.Writer, res *Result, root, dir, provider string) (provi
 		fmt.Fprintf(w, "  reviewer    %s - cruzada DESCONOCIDA (no hay run previo registrado en este arbol)\n", prov.Name())
 	}
 	return prov, nil
+}
+
+// independenciaDe computes the honest independence level of a review from
+// its cross status and the writer/reviewer models.
+func independenciaDe(cross, writerModel, reviewerModel string) string {
+	switch cross {
+	case CrossYes:
+		return IndepCruzada
+	case CrossDeclared:
+		return IndepCruzadaDeclarada
+	case CrossNo:
+		wm, rm := strings.TrimSpace(writerModel), strings.TrimSpace(reviewerModel)
+		if wm != "" && rm != "" && !strings.EqualFold(wm, rm) {
+			return IndepMismoProviderOtroModelo
+		}
+		return IndepMismoProviderMismoModelo
+	default:
+		return IndepDesconocida
+	}
 }
 
 // declaredWriters are the providers of the interactive sessions the task's

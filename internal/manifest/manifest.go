@@ -72,6 +72,10 @@ type Gate struct {
 	//   - an element that is not a valid pattern (riesgo.PatronValido):
 	//     fmt.Sprintf(ErrAplicaEnPatron, <g>, <p>).
 	AplicaEn []string `yaml:"aplica_en,omitempty"`
+	// Exclusivo controls whether this gate acquires a project-wide lock when
+	// parallel worktrees run `hoom verify` simultaneously. nil = default
+	// behavior (true for `mutation`, false for isolated unit/lint/static gates).
+	Exclusivo *bool `yaml:"exclusivo,omitempty"`
 }
 
 // GateKeys (gates-por-ruta) are the keys gates.<g> accepts, in the order its
@@ -79,6 +83,18 @@ type Gate struct {
 // other key of a gate, in hoom.yaml or in an embedded profile, is the error
 // ErrGateClaveDesconocida: never a silence.
 var GateKeys = []string{"required", "cmd", "diff_cmd", "notes", "partial", "aplica_en"}
+
+var gateKeysExtra = []string{"exclusivo"}
+
+// IsExclusivo reports whether gate name requires exclusive project-wide
+// serialization during parallel verify runs. Explicit `exclusivo:` wins;
+// when omitted, only `mutation` is exclusive by default.
+func (g Gate) IsExclusivo(name string) bool {
+	if g.Exclusivo != nil {
+		return *g.Exclusivo
+	}
+	return name == "mutation"
+}
 
 // The errors of a gate of hoom.yaml (gates-por-ruta), exactly. Load and
 // LoadWithoutBaseCheck give them with "hoom.yaml invalido: " in front, and
@@ -647,11 +663,23 @@ type AutonomiaPolicy struct {
 	// VentanaMax: 1 to 100, the percent of the 5 h window at which the pilot
 	// stops launching on a provider; nil = not declared.
 	VentanaMax *int `yaml:"ventana_max"`
+	// Concurrencia bounds parallel cards in `hoom piloto --cola` (1 to 10; 0 = default 2).
+	Concurrencia int `yaml:"concurrencia"`
+	// PrepararSpecs allows the queue/design pilot to start worktrees and run
+	// arquitecto from Backlog cards with a pedido (stops at Tu aprobacion or
+	// WaitingAnswers).
+	PrepararSpecs bool `yaml:"preparar_specs"`
+	// RondaLigeraNormal allows rounds of findings on normal/bajo cards to skip
+	// refutador and blind test-writer and send the fix+test directly to writer
+	// -> cerrar-hallazgos -> reviewer --delta. riesgo: alto always stays full.
+	RondaLigeraNormal bool `yaml:"ronda_ligera_normal"`
 }
 
 // AutonomiaKeys are the keys `autonomia:` accepts, in the order its error
 // lists them.
 var AutonomiaKeys = []string{"reintentos_ante_rojo", "rondas_de_hallazgos", "ventana_max"}
+
+var autonomiaKeysExtra = []string{"concurrencia", "preparar_specs", "ronda_ligera_normal"}
 
 // UnmarshalYAML decodes `autonomia:` strictly: an unknown key or a value out
 // of range is the error of AutonomiaPolicy's contract. The rule that needs
@@ -663,33 +691,61 @@ func (p *AutonomiaPolicy) UnmarshalYAML(n *yaml.Node) error {
 	var out AutonomiaPolicy
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, v := n.Content[i].Value, n.Content[i+1]
-		if !containsKey(AutonomiaKeys, key) {
-			return fmt.Errorf("autonomia: clave desconocida %q (validas: %s)", key, strings.Join(AutonomiaKeys, ", "))
+		if !containsKey(AutonomiaKeys, key) && !containsKey(autonomiaKeysExtra, key) {
+			return fmt.Errorf("autonomia: clave desconocida %q (validas: %s) y %s", key, strings.Join(AutonomiaKeys, ", "), strings.Join(autonomiaKeysExtra, ", "))
 		}
 		if esNulo(v) {
 			continue // como en findings: nulo = sin la clave
 		}
-		x, ok := enteroYAML(v)
 		switch key {
 		case "reintentos_ante_rojo":
+			x, ok := enteroYAML(v)
 			if !ok || x < 0 || x > 1 {
 				return fmt.Errorf("autonomia: reintentos_ante_rojo tiene que ser 0 o 1")
 			}
 			out.ReintentosAnteRojo = x
 		case "rondas_de_hallazgos":
+			x, ok := enteroYAML(v)
 			if !ok || x < 0 || x > 5 {
 				return fmt.Errorf("autonomia: rondas_de_hallazgos tiene que ser un entero de 0 a 5")
 			}
 			out.RondasDeHallazgos = x
 		case "ventana_max":
+			x, ok := enteroYAML(v)
 			if !ok || x < 1 || x > 100 {
 				return fmt.Errorf("autonomia: ventana_max tiene que ser un entero de 1 a 100")
 			}
 			out.VentanaMax = &x
+		case "concurrencia":
+			x, ok := enteroYAML(v)
+			if !ok || x < 1 || x > 10 {
+				return fmt.Errorf("autonomia: concurrencia tiene que ser un entero de 1 a 10")
+			}
+			out.Concurrencia = x
+		case "preparar_specs":
+			b, ok := boolYAML(v)
+			if !ok {
+				return fmt.Errorf("autonomia: preparar_specs tiene que ser true o false")
+			}
+			out.PrepararSpecs = b
+		case "ronda_ligera_normal":
+			b, ok := boolYAML(v)
+			if !ok {
+				return fmt.Errorf("autonomia: ronda_ligera_normal tiene que ser true o false")
+			}
+			out.RondaLigeraNormal = b
 		}
 	}
 	*p = out
 	return nil
+}
+
+func boolYAML(v *yaml.Node) (bool, bool) {
+	var b bool
+	if v.Kind != yaml.ScalarNode || v.Tag != "!!bool" || v.Decode(&b) != nil {
+		return false, false
+	}
+	return b, true
 }
 
 // enteroYAML is the integer a scalar node holds, when it holds one (an int
@@ -1057,6 +1113,9 @@ type ReviewPolicy struct {
 	// Concurrencia bounds parallel lenses in multi-lens (riesgo: alto) reviews
 	// (1 to 4; default 1 when omitted).
 	Concurrencia *int `yaml:"concurrencia"`
+	// UmbralProducto overrides the default 400-line product threshold above
+	// which a normal card requires 2 lenses (risk+reliability) instead of 1.
+	UmbralProducto *int `yaml:"umbral_producto"`
 	// Timeout is review.timeout, with the rules of agents.<rol>.timeout;
 	// 0 = not declared.
 	Timeout time.Duration `yaml:"-"`
@@ -1067,7 +1126,7 @@ type ReviewPolicy struct {
 var (
 	reviewKeys        = []string{"provider", "model", "effort", "same_provider", "isolated", "max_evidence_kib"}
 	reviewKeysTimeout = "timeout"
-	reviewKeysExtra   = []string{"timeout", "incluir_tests", "concurrencia"}
+	reviewKeysExtra   = []string{"timeout", "incluir_tests", "concurrencia", "umbral_producto"}
 )
 
 // UnmarshalYAML rejects unknown keys inside `review`: a typo like `isolate`
@@ -1121,6 +1180,9 @@ func (p *ReviewPolicy) validate() error {
 	}
 	if p.Concurrencia != nil && (*p.Concurrencia < 1 || *p.Concurrencia > 4) {
 		return fmt.Errorf("review: concurrencia tiene que ser un entero de 1 a 4")
+	}
+	if p.UmbralProducto != nil && *p.UmbralProducto <= 0 {
+		return fmt.Errorf("review: umbral_producto debe ser mayor que 0")
 	}
 	return nil
 }
@@ -1203,6 +1265,15 @@ func (p *ReviewPolicy) ConcurrenciaOrDefault() int {
 		return 1
 	}
 	return *p.Concurrencia
+}
+
+// UmbralProductoOrDefault is review.umbral_producto, riesgo.UmbralProducto
+// (400) when absent (nil policy too).
+func (p *ReviewPolicy) UmbralProductoOrDefault() int {
+	if p == nil || p.UmbralProducto == nil || *p.UmbralProducto <= 0 {
+		return riesgo.UmbralProducto
+	}
+	return *p.UmbralProducto
 }
 
 // FindingsBlockOn is the validated threshold of the findings_open gate:
@@ -1512,6 +1583,10 @@ func overlay(base, over Gate) Gate {
 	}
 	if over.AplicaEn != nil {
 		out.AplicaEn = append([]string(nil), over.AplicaEn...)
+	}
+	if over.Exclusivo != nil {
+		v := *over.Exclusivo
+		out.Exclusivo = &v
 	}
 	return out
 }

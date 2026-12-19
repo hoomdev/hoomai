@@ -6,6 +6,7 @@ package gates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/encierro"
 	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/gitx"
+	"github.com/hoomdev/hoomai/internal/hoomfs"
 	"github.com/hoomdev/hoomai/internal/live"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/procesos"
@@ -91,6 +93,14 @@ type Options struct {
 	// name. When a gate's resolved command, scope, required, partial and
 	// entorno match the cached pass, runOne reuses it instead of re-executing.
 	Reutilizar map[string]CachedGate
+	// Prototipo marks a declared prototype card (tipo: prototipo): heavy
+	// mutation testing is skipped as StatusNoAplica with a declared note
+	// unless --full or --gate mutation was explicitly requested.
+	Prototipo bool
+	// LockPrincipal is the project's main checkout directory used to serialize
+	// ONLY gates marked exclusivo: true (default: mutation) across concurrent
+	// worktrees, letting isolated unit/lint/static gates run in parallel.
+	LockPrincipal string
 
 	testFallo string // internal: status of required `test` gate when it failed/errored
 }
@@ -105,6 +115,10 @@ type CachedGate struct {
 // MotivoTestFallo is the note on mutation when it is skipped because the
 // required `test` gate already failed or errored in the same verify run.
 const MotivoTestFallo = "omitido: el gate test no paso (%s); mutation requiere tests en verde"
+
+// MotivoPrototipo is the declared note on mutation when skipped for a
+// prototype card (tipo: prototipo).
+const MotivoPrototipo = "omitido: tarjeta en modo prototipo (declarado); endurece a feature/normal para produccion"
 
 // Threads returns the conservative CPU thread budget for heavy gates:
 // HOOM_THREADS env var if set to a positive integer, otherwise
@@ -265,6 +279,13 @@ func runOne(name string, g manifest.Gate, m *manifest.Manifest, git gitx.Info, o
 			return res
 		}
 	}
+	if opt.Prototipo && name == "mutation" && len(opt.Only) == 0 {
+		res.Status = verdict.StatusNoAplica
+		res.Notes = MotivoPrototipo
+		opt.emit(live.Event{Kind: live.KindGateStart, Gate: name, Scope: res.Scope})
+		opt.emit(live.Event{Kind: live.KindGateEnd, Gate: name, Status: res.Status})
+		return res
+	}
 	if name == "mutation" && len(opt.Only) == 0 && opt.testFallo != "" {
 		// Mutation testing requires a green test suite; when the required
 		// `test` gate already failed or errored (verdict is already red),
@@ -307,6 +328,10 @@ func runOne(name string, g manifest.Gate, m *manifest.Manifest, git gitx.Info, o
 	linea := cmdStr
 	if prefijo {
 		linea = opt.Local.Linea(cmdStr, m.Dir)
+	}
+	if g.IsExclusivo(name) && opt.LockPrincipal != "" {
+		unlockGate := adquirirTurnoGate(opt.LockPrincipal, name)
+		defer unlockGate()
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), opt.Timeout)
@@ -652,6 +677,32 @@ const margenCola = 64 << 10
 
 // marcaCorte opens a tail that is not the whole output.
 const marcaCorte = "...[truncado]...\n"
+
+const gateLockWait = 60 * time.Minute
+
+// adquirirTurnoGate serializes ONLY gates marked exclusivo: true (default:
+// mutation) across concurrent worktrees targeting the same project. Non-
+// exclusive gates run in parallel across worktrees.
+func adquirirTurnoGate(principal, name string) func() {
+	if principal == "" || os.Getenv("HOOM_NO_VERIFY_LOCK") == "1" {
+		return func() {}
+	}
+	lockPath := hoomfs.LockPath(principal, "verify-gate-"+name)
+	unlock, err := hoomfs.Lock(lockPath, 0)
+	if err == nil {
+		return unlock
+	}
+	if !errors.Is(err, hoomfs.ErrLocked) {
+		return func() {}
+	}
+	fmt.Fprintf(os.Stderr, "hoom: esperando turno del gate %s (otro verify esta en curso en %s)...\n", name, principal)
+	unlock, err = hoomfs.Lock(lockPath, gateLockWait)
+	if err != nil {
+		return func() {}
+	}
+	return unlock
+}
+
 
 func tail(s string, n int) string {
 	s = strings.Trim(s, blancosASCII)

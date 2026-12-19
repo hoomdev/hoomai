@@ -281,9 +281,12 @@ hallazgos (findings.max_rondas) no lanza nada: dice que te toca.`,
 
 Aprueba el spec de la tarjeta con tu identidad, en su espacio de trabajo.`,
 
-	"integrar": `Uso: hoom integrar [<slug>] [--si]
+	"integrar": `Uso: hoom integrar [<slug>] [--si] [--merge [--borrar-rama] | --pr]
 
-  --si   no pregunta (sin terminal es obligatorio)
+  --si            no pregunta (sin terminal es obligatorio)
+  --merge         hace git merge --no-ff, sella/archiva y commitea el cierre en la base
+  --borrar-rama   con --merge, borra la rama local hoom/<slug> despues de integrarla
+  --pr            hace push y abre Pull Request con gh pr create + resumen de evidencia
 
 Cierra la tarea de la tarjeta (hoom task done): la tarjeta pasa a Hecho.`,
 
@@ -1115,14 +1118,30 @@ func (v *verbo) firmar(args []string) int {
 	v.info = v.e.Out
 	fs := flag.NewFlagSet(v.nombre, flag.ContinueOnError)
 	si := fs.Bool("si", false, "")
+	var merge, pr, borrarRama *bool
+	if v.nombre == "integrar" {
+		merge = fs.Bool("merge", false, "")
+		pr = fs.Bool("pr", false, "")
+		borrarRama = fs.Bool("borrar-rama", false, "")
+	}
 	ops, code, ok := v.parsear(fs, args, 0, 1)
 	if !ok {
 		return code
 	}
-	return v.firmarCon(primero(ops), *si)
+	var opt taskcmd.IntegrarOpciones
+	if v.nombre == "integrar" {
+		opt = taskcmd.IntegrarOpciones{Merge: *merge, PR: *pr, BorrarRama: *borrarRama}
+		if opt.Merge && opt.PR {
+			return v.uso("--merge y --pr no van juntos")
+		}
+		if opt.BorrarRama && !opt.Merge {
+			return v.uso("--borrar-rama solo se usa con --merge")
+		}
+	}
+	return v.firmarCon(primero(ops), *si, opt)
 }
 
-func (v *verbo) firmarCon(operando string, si bool) int {
+func (v *verbo) firmarCon(operando string, si bool, opt taskcmd.IntegrarOpciones) int {
 	d, code, ok := v.tarjeta(operando)
 	if !ok {
 		return code
@@ -1181,6 +1200,27 @@ func (v *verbo) firmarCon(operando string, si bool) int {
 		// pilot says how to go on
 		if aviso := pilotocmd.AvisoDeFirma(d.Root, filepath.Join(dir, filepath.FromSlash(spec))); aviso != "" {
 			fmt.Fprintln(v.e.Out, aviso)
+		}
+		return 0
+	}
+	if opt.Merge || opt.PR {
+		res, err := taskcmd.IntegrarAtomico(d.Root, d.Slug, m.BaseBranch, opt)
+		if err != nil {
+			return v.falla(err.Error())
+		}
+		if res.Merged {
+			fmt.Fprintf(v.e.Out, "listo: %s integrada en %s y pasada a Hecho\n", d.Slug, m.BaseBranch)
+			if res.Archived {
+				fmt.Fprintf(v.e.Out, "archivados: %d registros en %s\n", res.SealedCount, res.ArchiveFile)
+			}
+			if res.BranchDeleted {
+				fmt.Fprintf(v.e.Out, "rama borrada: hoom/%s\n", d.Slug)
+			}
+		} else if res.PRURL != "" {
+			fmt.Fprintf(v.e.Out, "listo: PR creado en %s y tarjeta pasada a Hecho\n", res.PRURL)
+		}
+		for _, n := range res.Notes {
+			fmt.Fprintf(v.e.Out, "aviso: %s\n", n)
 		}
 		return 0
 	}

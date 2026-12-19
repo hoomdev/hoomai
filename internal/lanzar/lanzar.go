@@ -28,6 +28,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/hoomfs"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/preguntas"
+	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/runcmd"
 	"github.com/hoomdev/hoomai/internal/taskcmd"
@@ -60,8 +61,9 @@ type Request struct {
 	// pilot's relevo-por-tiempo); "" = a new session. Delta asks the review
 	// to start where the task's newest chainable review ended (reviewcmd
 	// Options.Delta); only for the reviewer.
-	Resume string
-	Delta  bool
+	Resume       string
+	Delta        bool
+	SameProvider bool
 	// Lens optionally forces a single review lens (risk|reliability|resilience|readability)
 	// when launching the reviewer; "" uses the deterministic rule by riesgo.
 	Lens string
@@ -541,8 +543,10 @@ func Lanzar(ctx context.Context, p Params, slug string, req Request) (*Trabajo, 
 				modelo = v.Nivel
 			}
 			var res reviewcmd.Result
+			sameProv := opt.SameProvider || req.SameProvider
 			res, f.Err = reviewcmd.Run(p.Root, m.BaseBranch, reviewcmd.Options{
 				Provider: opt.Name, Task: slug, Spec: spec, Lens: strings.TrimSpace(req.Lens), Model: modelo, Effort: v.Effort, BudgetUSD: budget,
+				SameProvider: sameProv, SameProviderSet: sameProv,
 				Timeout: v.Timeout, EnvelopeID: id, Started: t.empezo, Pilot: req.Pilot,
 				Delta: req.Delta, Columna: c.Column, Regla: req.Regla, Intento: req.Intento, Ronda: req.Ronda,
 				Hallazgos: req.Hallazgos, Bloqueantes: req.Bloqueantes,
@@ -570,8 +574,12 @@ func Lanzar(ctx context.Context, p Params, slug string, req Request) (*Trabajo, 
 			}
 			if r := strings.TrimSpace(req.Resume); r != "" {
 				o.ResumeID = r
-			} else if o.ResumeID == "" && a.Role == "arquitecto" && c.Preguntas != nil && c.Preguntas.Respondida() {
+			} else if o.ResumeID == "" && (a.Role == "arquitecto" || a.Role == "writer" || a.Role == "analista" || a.Role == "designer") && c.Preguntas != nil && c.Preguntas.Respondida() {
 				if sid := SesionPreguntasCaliente(p.Root, slug, opt.Name, time.Now().UTC()); sid != "" {
+					o.ResumeID = sid
+				}
+			} else if o.ResumeID == "" && a.Role == "writer" && (req.Regla == boardcmd.ReglaReintento || req.Regla == boardcmd.ReglaRondaWriter) {
+				if sid := SesionWriterCaliente(p.Root, slug, opt.Name, time.Now().UTC()); sid != "" {
 					o.ResumeID = sid
 				}
 			}
@@ -761,6 +769,75 @@ func SesionPreguntasCaliente(root, slug, provider string, now time.Time) string 
 		if meta, ok := runcmd.ReadMeta(d, best.RunID); ok && meta.ProviderSessionID != "" {
 			return meta.ProviderSessionID
 		}
+	}
+	return ""
+}
+
+// SesionWriterCaliente returns the provider session id of the newest closed
+// writer envelope for slug when it ran with the same resumable provider
+// within preguntas.CacheCaliente and did NOT cut on a scope/protected-tests
+// violation or timeout. Used only for retries and round fixes of the SAME
+// writer (never for test-writer or reviewer).
+func SesionWriterCaliente(root, slug, provider string, now time.Time) string {
+	p, err := providers.Lookup(provider)
+	if err != nil || !p.Capabilities().Resume {
+		return ""
+	}
+	var best *envelope.Record
+	dirs := []string{root}
+	if wt, err := runcmd.TaskDir(root, slug); err == nil && wt != root {
+		dirs = append(dirs, wt)
+	}
+	for _, d := range dirs {
+		for _, rec := range envelope.List(d) {
+			if rec.Task != slug || rec.Role != "writer" || !rec.Done() || rec.Provider != provider || rec.RunID == "" {
+				continue
+			}
+			if best == nil || rec.EndedAt.After(best.EndedAt) {
+				r := rec
+				best = &r
+			}
+		}
+	}
+	if best == nil || best.EndedAt.IsZero() {
+		return ""
+	}
+	if best.Stage == "scope" || best.Corte != "" {
+		return ""
+	}
+	age := now.Sub(best.EndedAt)
+	if age < 0 || age > preguntas.CacheCaliente {
+		return ""
+	}
+	for _, d := range dirs {
+		if meta, ok := runcmd.ReadMeta(d, best.RunID); ok && meta.ProviderSessionID != "" {
+			return meta.ProviderSessionID
+		}
+	}
+	return ""
+}
+
+// RolEsperandoRespuestas returns the role slug of the newest envelope in
+// StatusWaitingAnswers for slug ("" if none found).
+func RolEsperandoRespuestas(root, slug string) string {
+	var best *envelope.Record
+	dirs := []string{root}
+	if wt, err := runcmd.TaskDir(root, slug); err == nil && wt != root {
+		dirs = append(dirs, wt)
+	}
+	for _, d := range dirs {
+		for _, rec := range envelope.List(d) {
+			if rec.Task != slug || rec.Status != envelope.StatusWaitingAnswers || rec.Role == "" {
+				continue
+			}
+			if best == nil || rec.EndedAt.After(best.EndedAt) || rec.StartedAt.After(best.StartedAt) {
+				r := rec
+				best = &r
+			}
+		}
+	}
+	if best != nil {
+		return best.Role
 	}
 	return ""
 }

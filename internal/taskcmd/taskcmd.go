@@ -27,6 +27,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/profiles"
+	"github.com/hoomdev/hoomai/internal/riesgo"
 	"github.com/hoomdev/hoomai/internal/runcmd"
 	"github.com/hoomdev/hoomai/internal/sellado"
 	"github.com/hoomdev/hoomai/internal/verdict"
@@ -503,8 +504,21 @@ func Ready(root, slug, base string) error {
 		return notReady(ReadyRojo, "el ultimo veredicto de %q es ROJO (%s). Accion: corrige y re-ejecuta 'hoom verify' en el worktree", slug, last.ID)
 	}
 	if noAplicaron := noAplicaronEn(last); len(noAplicaron) > 0 {
-		// a verify de trabajo is not a cierre: the cierre runs every gate (I8)
-		return notReady(ReadySinCierre, FormatoSinCierre, slug, strings.Join(noAplicaron, ", "))
+		// Prototype cards declare skipping mutation as part of their contract;
+		// any other no_aplica gate still requires a closing verify.
+		if item.TarjetaDeRiesgo(wt, slug).Tipo == riesgo.TipoPrototipo {
+			var restantes []string
+			for _, g := range noAplicaron {
+				if g != "mutation" {
+					restantes = append(restantes, g)
+				}
+			}
+			noAplicaron = restantes
+		}
+		if len(noAplicaron) > 0 {
+			// a verify de trabajo is not a cierre: the cierre runs every gate (I8)
+			return notReady(ReadySinCierre, FormatoSinCierre, slug, strings.Join(noAplicaron, ", "))
+		}
 	}
 	g := gitx.Snapshot(wt, base)
 	if g.ChangeFingerprint != last.Git.ChangeFingerprint {

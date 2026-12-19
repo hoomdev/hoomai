@@ -29,6 +29,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/profiles"
 	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
+	"github.com/hoomdev/hoomai/internal/riesgo"
 	"github.com/hoomdev/hoomai/internal/runcmd"
 	"github.com/hoomdev/hoomai/internal/verdict"
 	"github.com/hoomdev/hoomai/internal/verifycmd"
@@ -36,12 +37,18 @@ import (
 
 // UsageText is the usage block of `hoom piloto`.
 const UsageText = `Uso: hoom piloto <slug> [--json]
+     hoom piloto --cola [--concurrencia N] [--disenar] [--max-usd X] [--json]
+     hoom piloto --disenar [--concurrencia N] [--max-usd X] [--json]
 
   Corre el piloto automatico de la tarjeta en primer plano hasta que se
   detiene: guarda, decide y lanza (o cierra hallazgos con su test), una linea
   por decision. Sale con 0 si se detuvo en una columna tuya o en Hecho, y con
   1 en cualquier otra detencion. Nunca aprueba ni integra.
-  --json   Emite el resultado como JSON en stdout`
+  --cola            Corre en paralelo las tarjetas elegibles (auto: hasta-humano)
+  --disenar         Prepara specs en lote (Backlog con pedido -> arquitecto -> Tu aprobacion)
+  --concurrencia N  Maximo de tarjetas en paralelo (default: autonomia.concurrencia o 2)
+  --max-usd X       Tope global de gasto en USD para esta corrida de cola
+  --json            Emite el resultado como JSON en stdout`
 
 // Candado is the path of the lock `hoom piloto` holds while it runs on the
 // card slug of the project root: .hoom/cache/locks/piloto-<slug>.lock.
@@ -182,7 +189,7 @@ func Avanzar(ctx context.Context, o Opciones) (Resultado, error) {
 		case boardcmd.PasoLanzar:
 			r.res.Trabajo = t
 			return r.res, nil
-		case boardcmd.PasoCerrarHallazgos:
+		case boardcmd.PasoCerrarHallazgos, boardcmd.PasoVerifyCierre:
 			continue
 		}
 		return r.res, nil
@@ -217,7 +224,7 @@ func Correr(ctx context.Context, o Opciones) (Resultado, error) {
 				t.Wait()
 			}
 			continue
-		case boardcmd.PasoCerrarHallazgos:
+		case boardcmd.PasoCerrarHallazgos, boardcmd.PasoVerifyCierre:
 			continue
 		}
 		return r.res, nil
@@ -349,6 +356,11 @@ func (r *corrida) vuelta(ctx context.Context) (boardcmd.PilotDecision, *lanzar.T
 			return parada(""), nil, nil
 		}
 		return d, nil, nil
+	case boardcmd.PasoVerifyCierre:
+		if !r.verifyCierre(m, d) {
+			return parada(""), nil, nil
+		}
+		return d, nil, nil
 	}
 	r.detener(d)
 	return d, nil, nil
@@ -388,7 +400,7 @@ func (r *corrida) lanzar(ctx context.Context, m *manifest.Manifest, d boardcmd.P
 	// the pilot prints the line valores: (piloto automatico: valores:), so
 	// the envelope does not print it again (proporcion-por-riesgo)
 	req := lanzar.Request{Action: d.Action, Provider: d.Provider, Pedido: d.Pedido, Pilot: true,
-		Resume: d.Resume, Delta: d.Delta, Regla: d.Regla, Intento: d.Intento, Ronda: d.Ronda,
+		Resume: d.Resume, Delta: d.Delta, SameProvider: d.SameProvider, Regla: d.Regla, Intento: d.Intento, Ronda: d.Ronda,
 		Hallazgos: d.Hallazgos, Bloqueantes: d.Bloqueantes, ValoresImpresos: true}
 	if d.BudgetUSD > 0 {
 		b := d.BudgetUSD
@@ -527,6 +539,103 @@ func (r *corrida) cerrarHallazgos(m *manifest.Manifest, d boardcmd.PilotDecision
 		return false
 	}
 	return true
+}
+
+// verifyCierre executes a deterministic closing verify (`hoom verify --cierre`)
+// inside the task's worktree and commits the resulting verdict automatically
+// (0 AI tokens) when the only remaining blocker to Tu aceptacion is sin-cierre.
+func (r *corrida) verifyCierre(m *manifest.Manifest, d boardcmd.PilotDecision) bool {
+	r.res.Decisiones = append(r.res.Decisiones, d)
+	root, slug := r.o.Root, r.o.Slug
+	dir, err := runcmd.TaskDir(root, slug)
+	if err != nil {
+		r.detener(parada(err.Error()))
+		return false
+	}
+	noGuarda := func(err error) bool {
+		r.detener(parada("no pudo guardar el veredicto de cierre: " + err.Error()))
+		return false
+	}
+	soltar, err := lanzar.Reservar(r.o.Lanzar, slug)
+	if err != nil {
+		return noGuarda(err)
+	}
+	defer soltar()
+	unlock, err := itemcmd.TomarArbol(dir, slug)
+	if err != nil {
+		return noGuarda(err)
+	}
+	defer unlock()
+	id, busy := runcmd.Active(root, dir)
+	if rs := r.o.Lanzar.Runs; rs != nil {
+		id, busy = rs.Busy(dir)
+	}
+	if busy {
+		r.detener(parada(fmt.Sprintf("ya hay un run activo (%s) en el espacio de trabajo de la tarjeta: espera a que termine", id)))
+		return false
+	}
+	c, err := boardcmd.CardFor(root, m.BaseBranch, m.FindingsBlockOn(), slug, r.o.Ahora())
+	if err != nil {
+		r.detener(parada(err.Error()))
+		return false
+	}
+	if caso, why := boardcmd.PilotoNoSigue(c); why != "" {
+		r.detener(boardcmd.PilotDecision{Paso: boardcmd.PasoDetenerse, Caso: caso, Why: why})
+		return false
+	}
+	roles, err := manifest.LoadRoles(root)
+	if err != nil {
+		r.detener(parada(err.Error()))
+		return false
+	}
+	if pol := roles.Encierro; pol != nil {
+		if info := encierro.Nivel(true, nil); !encierro.Alcanza(info.Nivel, pol.Exigir) {
+			return noGuarda(errors.New(itemcmd.ErrExigirDelGuardado(info.Nivel, pol.Exigir)))
+		}
+	}
+	r.linea("piloto automatico: corre hoom verify --cierre (0 tokens)")
+	tm, err := manifest.Load(dir, profiles.Resolve)
+	if err != nil {
+		r.detener(parada(err.Error()))
+		return false
+	}
+	v, _, err := verifycmd.Run(tm, verifycmd.Options{
+		Spec:   ".hoom/specs/" + slug + ".md",
+		Cierre: true,
+		Sobre:  &verifycmd.Sobre{Root: root, Task: slug, Rol: "writer", Reutilizar: true},
+	})
+	if err != nil {
+		r.detener(parada(err.Error()))
+		return false
+	}
+	if len(agentcmd.MaterialDelVeredicto(v)) > 0 || len(agentcmd.GitAjenoDelVeredicto(v)) > 0 || cambioElEntorno(v) {
+		r.detener(rojoTrasCierre(v))
+		return false
+	}
+	g, err := itemcmd.SaveTareaBajoCandado(root, m.BaseBranch, m.FindingsBlockOn(), slug)
+	if err != nil {
+		return noGuarda(err)
+	}
+	for _, cm := range g.Commits {
+		r.linea("piloto automatico: guarda el veredicto de cierre: %s", cm.SHA)
+	}
+	if v.Verdict != "green" {
+		r.detener(rojoTrasCierre(v))
+		return false
+	}
+	r.linea("piloto automatico: verify --cierre VERDE (%s)", v.ID)
+	return true
+}
+
+func rojoTrasCierre(v *verdict.Verdict) boardcmd.PilotDecision {
+	var gates []string
+	for _, gr := range v.Gates {
+		if gr.Required && (gr.Status == verdict.StatusFail || gr.Status == verdict.StatusError) {
+			gates = append(gates, gr.Name)
+		}
+	}
+	return boardcmd.PilotDecision{Paso: boardcmd.PasoDetenerse, Caso: 9,
+		Why: fmt.Sprintf("el veredicto de cierre %s salio rojo en %s: te toca", v.ID, strings.Join(gates, ", "))}
 }
 
 // cambioElEntorno says whether v has the gate verifycmd.GateEntornoLocal in
@@ -695,7 +804,11 @@ func Armar(o Opciones) (boardcmd.Estado, error) {
 		if err != nil {
 			return boardcmd.Estado{}, err
 		}
-		e.Citas = citas(dir, protegidos, e.Bloqueantes)
+		candidatos := protegidos
+		if e.Politica.RondaLigeraNormal && e.Tarjeta.Evidence.Riesgo != riesgo.Alto {
+			candidatos = pruebasParaRondaLigera(dir, base, root, protegidos)
+		}
+		e.Citas = citas(dir, candidatos, e.Bloqueantes)
 	}
 	e.Ventanas = ventanas(metas, slug)
 	return e, nil
@@ -766,6 +879,33 @@ func cortesDelGate(dir, base, slug string, sobres []boardcmd.Sobre) error {
 		}
 	}
 	return nil
+}
+
+// pruebasParaRondaLigera combines the task's protected tests with test files
+// changed in dir so light findings rounds (ronda_ligera_normal) can verify
+// finding ID citations written by the writer.
+func pruebasParaRondaLigera(dir, base, root string, protegidos []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(protegidos))
+	for _, p := range protegidos {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	cl, err := finding.ClasificadorDelProyecto(root)
+	if err != nil {
+		cl, _ = profiles.Clasificador(nil)
+	}
+	snap := gitx.Snapshot(dir, base)
+	for _, f := range snap.ChangedFiles {
+		if cl.Clase(f) == riesgo.ClasePrueba && !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // citas are, by finding id, the protected tests whose text contains it.
@@ -859,13 +999,65 @@ func Run(args []string, e Entorno) int {
 	}
 	fs := flag.NewFlagSet("piloto", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "")
-	ops, err := cliargs.Operands(fs, args, "piloto", UsageText, 1)
+	cola := fs.Bool("cola", false, "")
+	disenar := fs.Bool("disenar", false, "")
+	concurrencia := fs.Int("concurrencia", 0, "")
+	maxUSD := fs.Float64("max-usd", 0, "")
+	ops, err := cliargs.OperandsRango(fs, args, "piloto", UsageText, 0, 1)
 	if err != nil {
 		if errors.Is(err, cliargs.ErrHelp) {
 			fmt.Fprintln(e.Out, UsageText)
 			return 0
 		}
 		fmt.Fprintln(e.Err, err.Error())
+		return 2
+	}
+	if *cola || *disenar {
+		if len(ops) > 0 {
+			fmt.Fprintln(e.Err, cliargs.NewUsageError("piloto", "--cola y --disenar no llevan slug", UsageText).Error())
+			return 2
+		}
+		if *concurrencia < 0 {
+			fmt.Fprintln(e.Err, cliargs.NewUsageError("piloto", "--concurrencia debe ser mayor que 0", UsageText).Error())
+			return 2
+		}
+		if *maxUSD < 0 {
+			fmt.Fprintln(e.Err, cliargs.NewUsageError("piloto", "--max-usd no puede ser negativo", UsageText).Error())
+			return 2
+		}
+		root, err := proyecto(e.Dir)
+		if err != nil {
+			fmt.Fprintf(e.Err, "hoom: %v\n", err)
+			return 1
+		}
+		co := ColaOpciones{
+			Root:         root,
+			Concurrencia: *concurrencia,
+			Disenar:      *disenar,
+			SoloDisenar:  *disenar && !*cola,
+			MaxUSD:       *maxUSD,
+		}
+		if !*asJSON {
+			co.Salida = e.Out
+		}
+		res, err := CorrerCola(context.Background(), co)
+		if err != nil {
+			fmt.Fprintln(e.Err, "hoom: "+err.Error())
+			return 1
+		}
+		if *asJSON {
+			enc := json.NewEncoder(e.Out)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(res)
+		}
+		return res.ExitCode
+	}
+	if *concurrencia != 0 || *maxUSD != 0 {
+		fmt.Fprintln(e.Err, cliargs.NewUsageError("piloto", "--concurrencia y --max-usd solo se usan con --cola o --disenar", UsageText).Error())
+		return 2
+	}
+	if len(ops) != 1 || strings.TrimSpace(ops[0]) == "" {
+		fmt.Fprintln(e.Err, cliargs.NewUsageError("piloto", "falta el slug de la tarjeta (o usa --cola / --disenar)", UsageText).Error())
 		return 2
 	}
 	slug := ops[0]

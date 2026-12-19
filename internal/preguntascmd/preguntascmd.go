@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/agentcmd"
 	"github.com/hoomdev/hoomai/internal/boardcmd"
 	"github.com/hoomdev/hoomai/internal/item"
 	"github.com/hoomdev/hoomai/internal/lanzar"
@@ -117,8 +118,9 @@ func runResponder(m *manifest.Manifest, args []string, stdin io.Reader, stdout i
 	var resps multiFlag
 	fs.Var(&resps, "resp", `respuesta en formato ID="valor" (repetible)`)
 	recomendadas := fs.Bool("recomendadas", false, "usar la opcion recomendada en las preguntas no especificadas")
-	nota := fs.String("nota", "", "nota adicional para el arquitecto")
-	continuar := fs.Bool("continuar", false, "relanzar al arquitecto enseguida con las respuestas")
+	nota := fs.String("nota", "", "nota adicional para el rol")
+	continuar := fs.Bool("continuar", false, "relanzar al rol enseguida con las respuestas")
+	otraRonda := fs.Bool("otra-ronda", false, "permitir una segunda ronda de aclaracion si hace falta")
 	provider := fs.String("provider", "", "provider para --continuar")
 	model := fs.String("model", "", "modelo para --continuar")
 	effort := fs.String("effort", "", "esfuerzo para --continuar")
@@ -163,7 +165,7 @@ func runResponder(m *manifest.Manifest, args []string, stdin io.Reader, stdout i
 		}
 	}
 
-	saved, err := preguntas.Responder(dir, slug, mapa, *nota, os.Getenv(runcmd.EnvRole))
+	saved, err := preguntas.ResponderConOpciones(dir, slug, mapa, *nota, os.Getenv(runcmd.EnvRole), *otraRonda)
 	if err != nil {
 		return err
 	}
@@ -171,23 +173,54 @@ func runResponder(m *manifest.Manifest, args []string, stdin io.Reader, stdout i
 		fmt.Fprintf(stdout, "hoom preguntas: respuestas guardadas en %s\n", preguntas.RelPath(slug))
 	}
 	if *continuar {
-		tr, err := lanzar.Lanzar(context.Background(), lanzar.Params{
-			Root: m.Dir, Manifest: m, Eco: stdout,
-		}, slug, lanzar.Request{
-			Action:   boardcmd.ActPedirArquitecto,
-			Provider: *provider,
-			Model:    *model,
-			Effort:   *effort,
-		})
-		if err != nil {
-			return err
+		rol := lanzar.RolEsperandoRespuestas(m.Dir, slug)
+		if rol == "" {
+			rol = strings.TrimSpace(saved.Rol)
 		}
-		fin := tr.Wait()
-		if fin.Err != nil {
-			return fin.Err
-		}
-		if fin.Agent != nil && fin.Agent.ExitCode != 0 {
-			return fmt.Errorf("el arquitecto cerro con exit %d: %s", fin.Agent.ExitCode, fin.Agent.Note)
+		if rol == "analista" || rol == "designer" {
+			o := agentcmd.Options{
+				Role:     rol,
+				Provider: strings.TrimSpace(*provider),
+				Task:     slug,
+				Prompt:   fmt.Sprintf("Continua el trabajo de la tarjeta %s con las decisiones respondidas.\n\n%s", slug, saved.BloqueRespuestas()),
+				Model:    strings.TrimSpace(*model),
+				Effort:   strings.TrimSpace(*effort),
+			}
+			if o.Provider != "" {
+				if sid := lanzar.SesionPreguntasCaliente(m.Dir, slug, o.Provider, time.Now().UTC()); sid != "" {
+					o.ResumeID = sid
+				}
+			}
+			ares, aerr := agentcmd.Run(m.Dir, m.BaseBranch, o, stdout)
+			if aerr != nil {
+				return aerr
+			}
+			if ares.ExitCode != 0 {
+				return fmt.Errorf("el %s cerro con exit %d: %s", rol, ares.ExitCode, ares.Note)
+			}
+		} else {
+			act := boardcmd.ActPedirArquitecto
+			if rol == "writer" {
+				act = boardcmd.ActPedirWriter
+			}
+			tr, err := lanzar.Lanzar(context.Background(), lanzar.Params{
+				Root: m.Dir, Manifest: m, Eco: stdout,
+			}, slug, lanzar.Request{
+				Action:   act,
+				Provider: *provider,
+				Model:    *model,
+				Effort:   *effort,
+			})
+			if err != nil {
+				return err
+			}
+			fin := tr.Wait()
+			if fin.Err != nil {
+				return fin.Err
+			}
+			if fin.Agent != nil && fin.Agent.ExitCode != 0 {
+				return fmt.Errorf("el %s cerro con exit %d: %s", tr.Role, fin.Agent.ExitCode, fin.Agent.Note)
+			}
 		}
 	}
 	if *asJSON {

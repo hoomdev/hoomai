@@ -14,6 +14,7 @@ import (
 
 	"github.com/hoomdev/hoomai/internal/approval"
 	"github.com/hoomdev/hoomai/internal/archivo"
+	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/envelope"
 	"github.com/hoomdev/hoomai/internal/finding"
 	"github.com/hoomdev/hoomai/internal/gitx"
@@ -243,6 +244,9 @@ type gatherer struct {
 	// when it does not load, which the board reports
 	clasificador     *riesgo.Clasificador
 	clasificadorRead bool
+	// localReview: machine-local reviewer preferences from .hoom/local.yaml
+	localReview     *entorno.ReviewLocal
+	localReviewRead bool
 }
 
 // clasificadorDelProyecto is the classifier of the project's hoom.yaml
@@ -299,9 +303,32 @@ func (g *gatherer) pilotoDelPrincipal(it *item.Item) {
 	pi, err := item.Load(p, it.Slug)
 	if err != nil {
 		it.Auto = ""
+		it.ReviewerProvider, it.ReviewerModel = "", ""
 		return
 	}
 	it.Auto, it.PresupuestoUSD = pi.Auto, pi.PresupuestoUSD
+	it.ReviewerProvider, it.ReviewerModel = pi.ReviewerProvider, pi.ReviewerModel
+}
+
+func (g *gatherer) localReviewPref() *entorno.ReviewLocal {
+	if !g.localReviewRead {
+		g.localReviewRead = true
+		g.localReview, _ = entorno.LeerReview(g.root)
+	}
+	return g.localReview
+}
+
+// reviewSameProviderAllowed reports whether project hoom.yaml or machine-local
+// .hoom/local.yaml explicitly authorizes isolated same-provider review.
+func (g *gatherer) reviewSameProviderAllowed() bool {
+	m, err := g.delProyecto()
+	if err == nil && m != nil && m.Review != nil && m.Review.SameProvider != nil {
+		return *m.Review.SameProvider
+	}
+	if loc := g.localReviewPref(); loc != nil && loc.SameProvider != nil {
+		return *loc.SameProvider
+	}
+	return false
 }
 
 // roleDefaults reads agents: and review: of the project's hoom.yaml once.
@@ -322,6 +349,18 @@ func (g *gatherer) roleDefaults() map[string]manifest.RoleDefaults {
 	}
 	if m.Review != nil {
 		out["reviewer"] = m.RoleDefaults("reviewer")
+	}
+	if loc := g.localReviewPref(); loc != nil {
+		rd := out["reviewer"]
+		if rd.Provider == "" && loc.Provider != "" {
+			rd.Provider = loc.Provider
+		}
+		if rd.Model == "" && loc.Model != "" {
+			rd.Model = loc.Model
+		}
+		if rd.Provider != "" || rd.Model != "" || rd.Effort != "" || rd.Timeout > 0 {
+			out["reviewer"] = rd
+		}
 	}
 	g.defaults = out
 	return out
@@ -732,10 +771,15 @@ func (g *gatherer) gatherIn(it item.Item) (Evidence, string, *tree) {
 		// the tree's riesgo, it fails closed to the strictest (finding 3e88e6)
 		it.Riesgo = riesgo.Alto
 	}
+	umbral := reviewcmd.UmbralLineas
+	if m, err := g.delProyecto(); err == nil && m != nil {
+		umbral = m.Review.UmbralProductoOrDefault()
+	}
 	ev := Evidence{Item: it, Now: g.now, Source: SourceArbol, Dir: ".",
 		SpecPath: ".hoom/specs/" + s + ".md", BlockOn: g.blockOn, RiesgoIlegible: ilegible,
-		Clasificador: g.clasificadorDelProyecto(),
-		TopeDeRondas: g.topeDeRondas()}
+		Clasificador:   g.clasificadorDelProyecto(),
+		TopeDeRondas:   g.topeDeRondas(),
+		UmbralProducto: umbral}
 	if ev.BlockOn == "" {
 		ev.BlockOn = "high"
 	}
@@ -870,6 +914,7 @@ func (g *gatherer) gatherIn(it item.Item) (Evidence, string, *tree) {
 	ev.VeredictoDelSobre = g.veredictoDelSobre(ev.Envelopes, t)
 	ev.Providers = g.installed()
 	ev.Defaults = g.roleDefaults()
+	ev.ReviewSameProvider = g.reviewSameProviderAllowed()
 	ev.Signer = t.identity()
 	return ev, dir, t
 }

@@ -17,6 +17,10 @@ type Rutas struct {
 	// the effective riesgo Alto (rule 4 of Clasificador.Evaluar); a medium
 	// finding whose file matches one blocks (finding.Bloquea).
 	DeRiesgo []string
+	// ExcluirDeRiesgo: patterns excluded from DeRiesgo escalation (e.g.
+	// presentation UI views under resources/js/** or shared/ui/** that display
+	// billing/permission labels without owning security/domain logic).
+	ExcluirDeRiesgo []string
 	// DeBajoRiesgo: the only files of class producto a Bajo card may touch
 	// and stay Bajo (rule 5 of Clasificador.Evaluar).
 	DeBajoRiesgo []string
@@ -82,6 +86,12 @@ func CoincideAlguno(patrones []string, ruta string) bool {
 		}
 	}
 	return false
+}
+
+// EsRutaDeRiesgo reports whether ruta matches r.DeRiesgo and is NOT excluded
+// by r.ExcluirDeRiesgo.
+func EsRutaDeRiesgo(r Rutas, ruta string) bool {
+	return CoincideAlguno(r.DeRiesgo, ruta) && !CoincideAlguno(r.ExcluirDeRiesgo, ruta)
 }
 
 // PatronValido says whether p is a valid pattern of `rutas`, the check

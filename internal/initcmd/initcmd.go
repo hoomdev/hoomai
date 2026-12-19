@@ -13,6 +13,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/entorno"
 	"github.com/hoomdev/hoomai/internal/manifest"
 	"github.com/hoomdev/hoomai/internal/profiles"
+	"github.com/hoomdev/hoomai/internal/providers"
 )
 
 // BloquePorRiesgo (proporcion-por-riesgo + calibracion v2) is the text hoom
@@ -176,12 +177,31 @@ func Run(dir, projectName, profileName string) error {
 		fmt.Printf("hoom: agregado %s al .hoom/.gitignore del checkout principal, %s (es de esta maquina y se lee ahi)\n", strings.Join(enPrincipal, ", "), principal)
 	}
 	fmt.Printf("hoom: siguiente paso -> revisa los cmd del manifiesto y ejecuta 'hoom verify'\n")
+	imprimirNotasProviders()
 	// where the gates could run instead of the host: only a suggestion,
 	// the person writes .hoom/local.yaml (CA-769)
 	for _, e := range profiles.Sugerencias(profileName, abs) {
 		fmt.Println(e.Sugerencia())
 	}
 	return nil
+}
+
+// imprimirNotasProviders prints adoption hints for single-provider and
+// Codex-only installations without touching hoom.yaml or .hoom/local.yaml.
+func imprimirNotasProviders() {
+	var conRol []providers.Info
+	for _, p := range providers.Detect() {
+		if p.Installed && p.Capabilities.SystemPrompt {
+			conRol = append(conRol, p)
+		}
+	}
+	if len(conRol) == 1 {
+		p := conRol[0]
+		fmt.Printf("hoom: nota -> solo tienes %s instalado; para review en sesion aislada con el mismo CLI agrega `review: { same_provider: true }` en .hoom/local.yaml o elige el reviewer en cada tarjeta\n", p.Name)
+		if !p.Capabilities.Budget {
+			fmt.Printf("hoom: nota -> %s no acepta --max-budget-usd; para usar 'hoom piloto', configura `autonomia: { ventana_max: 80 }` en hoom.yaml\n", p.Name)
+		}
+	}
 }
 
 // mismaCarpeta says whether a and b are the same folder on disk, symlinks

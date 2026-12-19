@@ -31,6 +31,7 @@ import (
 
 	"github.com/hoomdev/hoomai/internal/gitx"
 	"github.com/hoomdev/hoomai/internal/hoomfs"
+	"github.com/hoomdev/hoomai/internal/providers"
 	"github.com/hoomdev/hoomai/internal/riesgo"
 	"github.com/hoomdev/hoomai/internal/tarjetas"
 	"gopkg.in/yaml.v3"
@@ -44,7 +45,7 @@ const MaxSlug = 64
 
 // Vocabularies, in the order the usage prints them.
 var (
-	Tipos       = []string{"feature", "bug", "refactor", "seguridad", "docs", "test"}
+	Tipos       = []string{"feature", "bug", "refactor", "seguridad", "docs", "test", "prototipo"}
 	Prioridades = []string{"alta", "media", "baja"}
 )
 
@@ -133,6 +134,12 @@ type Item struct {
 	DependeDe []string `yaml:"depende_de,omitempty" json:"depende_de,omitempty"`
 	// Padre optionally names the parent item slug this subtask was split from.
 	Padre string `yaml:"padre,omitempty" json:"padre,omitempty"`
+	// ReviewerProvider and ReviewerModel optionally pin the reviewer CLI and
+	// model/level for this card. Empty means automatic (another provider when
+	// installed, or hoom.yaml / .hoom/local.yaml). Only a person sets them;
+	// reviewcmd and boardcmd always read them from the main checkout.
+	ReviewerProvider string `yaml:"reviewer_provider,omitempty" json:"reviewer_provider,omitempty"`
+	ReviewerModel    string `yaml:"reviewer_model,omitempty" json:"reviewer_model,omitempty"`
 }
 
 // MarshalJSON emits the item with its riesgo left out when it is
@@ -196,8 +203,10 @@ type Draft struct {
 	// Historico: only `hoom item backfill` sets it (no flag of `item add`
 	// does).
 	Historico string
-	DependeDe []string
-	Padre     string
+	DependeDe        []string
+	Padre            string
+	ReviewerProvider string
+	ReviewerModel    string
 }
 
 // ErrExists is wrapped by Add when the item's file is already there.
@@ -319,7 +328,37 @@ func Validate(d Draft) (Draft, error) {
 			return d, fmt.Errorf("una tarjeta no puede ser padre de si misma (%s)", d.Slug)
 		}
 	}
+	rp, rm, err := validarReviewer(d.ReviewerProvider, d.ReviewerModel)
+	if err != nil {
+		return d, err
+	}
+	d.ReviewerProvider, d.ReviewerModel = rp, rm
 	return d, nil
+}
+
+// validarReviewer normalizes and checks reviewer_provider and reviewer_model.
+func validarReviewer(prov, model string) (string, string, error) {
+	prov = strings.ToLower(strings.TrimSpace(prov))
+	if prov == "auto" || prov == "automatico" {
+		prov = ""
+	}
+	if prov != "" {
+		p, err := providers.Lookup(prov)
+		if err != nil {
+			return "", "", fmt.Errorf("reviewer_provider %q: %w", prov, err)
+		}
+		if !p.Capabilities().SystemPrompt {
+			return "", "", fmt.Errorf("reviewer_provider %q no puede recibir el contrato del reviewer", prov)
+		}
+	}
+	model = strings.TrimSpace(model)
+	if model == "auto" || model == "automatico" {
+		model = ""
+	}
+	if strings.HasPrefix(model, "-") {
+		return "", "", fmt.Errorf("reviewer_model no puede empezar con '-'")
+	}
+	return prov, model, nil
 }
 
 // validarDependencias normalizes, deduplicates and validates slugs of
@@ -367,6 +406,7 @@ func Add(root string, d Draft) (Item, error) {
 		Pedido: strings.TrimSpace(d.Pedido), CreadoPor: gitx.Identity(root),
 		CreadoEn: time.Now().UTC().Truncate(time.Second), PresupuestoUSD: d.PresupuestoUSD,
 		Auto: d.Auto, Historico: d.Historico, DependeDe: d.DependeDe, Padre: d.Padre,
+		ReviewerProvider: d.ReviewerProvider, ReviewerModel: d.ReviewerModel,
 	}
 	raw, err := encode(it)
 	if err != nil {
@@ -394,7 +434,8 @@ func finitePositive(v float64) bool { return v > 0 && !math.IsInf(v, 1) }
 // tope_por and tope_en go after riesgo_en.
 var claves = []string{"titulo", "tipo", "prioridad", "riesgo", "riesgo_por", "riesgo_en",
 	"tope_palabras", "tope_criterios", "tope_motivo", "tope_por", "tope_en", "pedido", "creado_por", "creado_en",
-	"presupuesto_usd", "hecho_en", "commit_final", "sesiones", "auto", "historico", "depende_de", "padre"}
+	"presupuesto_usd", "hecho_en", "commit_final", "sesiones", "auto", "historico", "depende_de", "padre",
+	"reviewer_provider", "reviewer_model"}
 
 // Parse reads an item's bytes strictly: an unknown key, a missing required
 // field or a value outside its vocabulary is an error. The optional key
@@ -471,6 +512,11 @@ func Parse(slug string, raw []byte) (Item, error) {
 			return Item{}, fmt.Errorf("una tarjeta no puede ser padre de si misma (%s)", slug)
 		}
 	}
+	rp, rm, err := validarReviewer(it.ReviewerProvider, it.ReviewerModel)
+	if err != nil {
+		return Item{}, err
+	}
+	it.ReviewerProvider, it.ReviewerModel = rp, rm
 	for i, s := range it.Sesiones {
 		switch {
 		case strings.TrimSpace(s.Provider) == "":
@@ -671,6 +717,10 @@ type Cambios struct {
 	DependeDe *[]string
 	// Padre replaces padre when non-nil ("" clears it).
 	Padre *string
+	// ReviewerProvider and ReviewerModel replace reviewer_provider /
+	// reviewer_model when non-nil ("" or "auto" clears them).
+	ReviewerProvider *string
+	ReviewerModel    *string
 }
 
 // ErrTopeSinMotivo (proporcion-por-riesgo) is Cambiar's refusal of a tope
@@ -754,6 +804,21 @@ func Cambiar(root, slug string, c Cambios) (antes, despues Item, cambio bool, er
 			}
 		}
 	}
+	var revProvNorm, revModNorm string
+	if c.ReviewerProvider != nil {
+		var err error
+		revProvNorm, _, err = validarReviewer(*c.ReviewerProvider, "")
+		if err != nil {
+			return Item{}, Item{}, false, err
+		}
+	}
+	if c.ReviewerModel != nil {
+		var err error
+		_, revModNorm, err = validarReviewer("", *c.ReviewerModel)
+		if err != nil {
+			return Item{}, Item{}, false, err
+		}
+	}
 	noExiste := fmt.Errorf("no existe el item %q: %w", slug, os.ErrNotExist)
 	if _, err := os.Stat(Path(root, slug)); err != nil {
 		if os.IsNotExist(err) {
@@ -805,8 +870,17 @@ func Cambiar(root, slug string, c Cambios) (antes, despues Item, cambio bool, er
 				padreCambia = true
 			}
 		}
+		revCambia := false
+		if c.ReviewerProvider != nil && revProvNorm != nuevo.ReviewerProvider {
+			nuevo.ReviewerProvider = revProvNorm
+			revCambia = true
+		}
+		if c.ReviewerModel != nil && revModNorm != nuevo.ReviewerModel {
+			nuevo.ReviewerModel = revModNorm
+			revCambia = true
+		}
 		despues = nuevo
-		if !topeCambia && !depsCambian && !padreCambia && nuevo.Riesgo == antes.Riesgo && nuevo.Auto == antes.Auto && mismoPresupuesto(nuevo.PresupuestoUSD, antes.PresupuestoUSD) {
+		if !topeCambia && !depsCambian && !padreCambia && !revCambia && nuevo.Riesgo == antes.Riesgo && nuevo.Auto == antes.Auto && mismoPresupuesto(nuevo.PresupuestoUSD, antes.PresupuestoUSD) {
 			return false
 		}
 		*it = nuevo
@@ -1097,6 +1171,26 @@ func TarjetaDeRiesgo(arbol, slug string) riesgo.Tarjeta {
 		return t
 	}
 	return t
+}
+
+// ReviewerDe reads reviewer_provider and reviewer_model of the card slug
+// from the main checkout first (never allowing a worktree branch to alter
+// its own reviewer choice when the main checkout already has the item).
+func ReviewerDe(arbol, slug string) (provider, model string, err error) {
+	if strings.TrimSpace(slug) == "" || !ValidSlug(slug) {
+		return "", "", nil
+	}
+	for _, root := range arbolesDeRiesgo(arbol) {
+		if _, err := os.Lstat(Path(root, slug)); os.IsNotExist(err) {
+			continue
+		}
+		it, err := Load(root, slug)
+		if err != nil {
+			return "", "", err
+		}
+		return it.ReviewerProvider, it.ReviewerModel, nil
+	}
+	return "", "", nil
 }
 
 // ArbolDelRiesgo is the tree whose item slug RiesgoDe reads from arbol: the

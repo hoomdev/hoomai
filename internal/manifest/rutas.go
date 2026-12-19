@@ -26,14 +26,17 @@ import (
 // any other error of the manifest (`hoom verify` then runs no gate and
 // writes no verdict).
 type Rutas struct {
-	DeRiesgo     []string `yaml:"de_riesgo"`
-	DeBajoRiesgo []string `yaml:"de_bajo_riesgo"`
-	Generadas    []string `yaml:"generadas"`
+	DeRiesgo        []string `yaml:"de_riesgo"`
+	ExcluirDeRiesgo []string `yaml:"excluir_de_riesgo,omitempty"`
+	DeBajoRiesgo    []string `yaml:"de_bajo_riesgo"`
+	Generadas       []string `yaml:"generadas"`
 }
 
 // RutasKeys are the keys `rutas:` accepts, in the order its error lists
 // them: de_riesgo, de_bajo_riesgo, generadas.
 var RutasKeys = []string{"de_riesgo", "de_bajo_riesgo", "generadas"}
+
+var rutasKeysExtra = []string{"excluir_de_riesgo"}
 
 // UnmarshalYAML decodes `rutas:` strictly. Its errors are exactly, with the
 // key and the pattern quoted as %q quotes them:
@@ -55,7 +58,7 @@ func (r *Rutas) UnmarshalYAML(n *yaml.Node) error {
 	var out Rutas
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, v := n.Content[i].Value, n.Content[i+1]
-		if !containsKey(RutasKeys, key) {
+		if !containsKey(RutasKeys, key) && !containsKey(rutasKeysExtra, key) {
 			return fmt.Errorf("rutas: clave desconocida %q (validas: %s)", key, strings.Join(RutasKeys, ", "))
 		}
 		if esNulo(v) {
@@ -77,6 +80,8 @@ func (r *Rutas) UnmarshalYAML(n *yaml.Node) error {
 		switch key {
 		case "de_riesgo":
 			out.DeRiesgo = lista
+		case "excluir_de_riesgo":
+			out.ExcluirDeRiesgo = lista
 		case "de_bajo_riesgo":
 			out.DeBajoRiesgo = lista
 		case "generadas":
@@ -107,15 +112,19 @@ func ParseRutas(raw []byte) (*Rutas, error) {
 // lists returned are copies: changing them changes neither r nor def.
 func (r *Rutas) Resolver(def riesgo.Rutas) riesgo.Rutas {
 	out := riesgo.Rutas{
-		DeRiesgo:     copiaLista(def.DeRiesgo),
-		DeBajoRiesgo: copiaLista(def.DeBajoRiesgo),
-		Generadas:    copiaLista(def.Generadas),
+		DeRiesgo:        copiaLista(def.DeRiesgo),
+		ExcluirDeRiesgo: copiaLista(def.ExcluirDeRiesgo),
+		DeBajoRiesgo:    copiaLista(def.DeBajoRiesgo),
+		Generadas:       copiaLista(def.Generadas),
 	}
 	if r == nil {
 		return out
 	}
 	if r.DeRiesgo != nil {
 		out.DeRiesgo = copiaLista(r.DeRiesgo)
+	}
+	if r.ExcluirDeRiesgo != nil {
+		out.ExcluirDeRiesgo = copiaLista(r.ExcluirDeRiesgo)
 	}
 	if r.DeBajoRiesgo != nil {
 		out.DeBajoRiesgo = copiaLista(r.DeBajoRiesgo)

@@ -85,6 +85,13 @@ const DetalleNoAplica = "el cambio es chico (%d lineas de producto): no exige la
 // of a verdict older than riesgo-efectivo-y-tamano with lines and no files,
 // and those of the verdict of the current fingerprint when Gather could not
 // read its deletions (Evidence.ArchivosDesconocidos, finding a4379f).
+func umbralProductoEv(ev Evidence) int {
+	if ev.UmbralProducto > 0 {
+		return ev.UmbralProducto
+	}
+	return reviewcmd.UmbralLineas
+}
+
 func reviewRequired(ev Evidence, v *verdict.Verdict, efectivo string) (int, bool) {
 	if v == nil {
 		return 0, false
@@ -99,7 +106,7 @@ func reviewRequired(ev Evidence, v *verdict.Verdict, efectivo string) (int, bool
 	if efectivo == riesgo.Alto {
 		return p, true
 	}
-	return p, p > reviewcmd.UmbralLineas
+	return p, p > umbralProductoEv(ev)
 }
 
 // archivosDelVeredicto are the files of v's change: its changed_files and,
@@ -186,16 +193,19 @@ func textoLentes(efectivo string) string {
 
 // faltaReview is the reason and the plain text of a review the card
 // requires and does not have, for its effective riesgo.
-func faltaReview(efectivo string, lines int) (motivo, plain string) {
+func faltaReview(efectivo string, lines, umbral int) (motivo, plain string) {
+	if umbral <= 0 {
+		umbral = reviewcmd.UmbralLineas
+	}
 	switch efectivo {
 	case riesgo.Alto:
 		return "la review exige las 4 lentes (riesgo alto) y no hay registro de review",
 			"falta la revision de 4 lentes (riesgo alto)"
 	case riesgo.Bajo:
-		return fmt.Sprintf("la review exige la lente %s (%d lineas > %d, riesgo bajo) y no hay registro de review", reviewcmd.LenteDominante, lines, reviewcmd.UmbralLineas),
+		return fmt.Sprintf("la review exige la lente %s (%d lineas > %d, riesgo bajo) y no hay registro de review", reviewcmd.LenteDominante, lines, umbral),
 			fmt.Sprintf("falta la revision de la lente %s (%d lineas)", reviewcmd.LenteDominante, lines)
 	}
-	return fmt.Sprintf("la review exige 2 lentes (risk y reliability, %d lineas > %d) y no hay registro de review", lines, reviewcmd.UmbralLineas),
+	return fmt.Sprintf("la review exige 2 lentes (risk y reliability, %d lineas > %d) y no hay registro de review", lines, umbral),
 		fmt.Sprintf("falta la revision de 2 lentes (%d lineas)", lines)
 }
 

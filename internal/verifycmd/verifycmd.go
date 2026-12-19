@@ -5,6 +5,8 @@
 package verifycmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -229,11 +231,12 @@ func Run(m *manifest.Manifest, opt Options) (*verdict.Verdict, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	// Serialize concurrent verify runs targeting the same main checkout (e.g.
-	// parallel task worktrees) so heavy gates like mutation do not fight over
-	// CPU and trip the 30-minute timeout. Best-effort: an unwritable cache
-	// never breaks verify.
-	unlockVerify := adquirirTurnoVerify(local.Principal)
+	// Serialize concurrent verify runs targeting the SAME tree (so two verifies
+	// in the same worktree do not collide on live.jsonl or build caches), while
+	// allowing DIFFERENT task worktrees to verify in parallel; heavy/exclusive
+	// gates (default: mutation, or gates.<g>.exclusivo: true) serialize
+	// project-wide inside gates.Run via LockPrincipal.
+	unlockVerify := adquirirTurnoArbol(local.Principal, m.Dir)
 	defer unlockVerify()
 
 	git := gitx.Snapshot(m.Dir, m.BaseBranch)
@@ -279,13 +282,16 @@ func Run(m *manifest.Manifest, opt Options) (*verdict.Verdict, string, error) {
 	lw := live.NewWriter(m.Dir)
 	defer lw.Close()
 
+	esPrototipo := med.tarjeta.Tipo == riesgo.TipoPrototipo
 	gopt := gates.Options{
-		Full:       opt.Full,
-		Cierre:     opt.Cierre,
-		Emit:       lw.Emit,
-		Local:      local,
-		Cambio:     cambio,
-		Reutilizar: gatesReutilizables(m, git, local, opt),
+		Full:          opt.Full,
+		Cierre:        opt.Cierre,
+		Emit:          lw.Emit,
+		Local:         local,
+		Cambio:        cambio,
+		Reutilizar:    gatesReutilizables(m, git, local, opt),
+		Prototipo:     esPrototipo && !opt.Full && len(opt.Gates) == 0,
+		LockPrincipal: local.Principal,
 	}
 	var antes materialgit.Foto
 	if opt.Sobre != nil {
@@ -335,6 +341,9 @@ func Run(m *manifest.Manifest, opt Options) (*verdict.Verdict, string, error) {
 	localAntes := fotoLocal(local.Principal)
 	var results []verdict.GateResult
 	var notas []string
+	if esPrototipo {
+		notas = append(notas, "modo prototipo declarado: verificacion liviana (sin mutation ni 4 lentes); no certifica produccion")
+	}
 	if opt.Spec != "" {
 		for _, name := range []string{"spec_lint", "spec_trace", "spec_approved"} {
 			lw.Emit(live.Event{Kind: live.KindGateStart, Gate: name, Scope: "spec"})
@@ -452,6 +461,7 @@ func Run(m *manifest.Manifest, opt Options) (*verdict.Verdict, string, error) {
 // medida is what a verify measures of its change (riesgo-efectivo-y-tamano).
 type medida struct {
 	tarea        string
+	tarjeta      riesgo.Tarjeta
 	clasificador riesgo.Clasificador
 	riesgo       riesgo.Evaluacion
 	tamano       *riesgo.Tamano // nil outside a repository or when git cannot measure
@@ -488,6 +498,7 @@ func medirElCambio(m *manifest.Manifest, opt Options, git gitx.Info) (medida, er
 	case md.tarea != "":
 		t = item.TarjetaDeRiesgo(m.Dir, md.tarea)
 	}
+	md.tarjeta = t
 	if git.IsRepo {
 		if lineas, err := gitx.LineasDelCambio(m.Dir, m.BaseBranch); err == nil {
 			tam := cl.Medir(lineas)
@@ -569,15 +580,19 @@ func planDelSobre(m *manifest.Manifest, s Sobre) (plan *encierro.Plan, sin map[s
 // same project to finish before falling through.
 const verifyLockWait = 60 * time.Minute
 
-// adquirirTurnoVerify serializes concurrent verify runs on the same project
-// checkout so parallel worktrees do not run heavy gates simultaneously and
-// starve each other for CPU. Best-effort: if the cache directory cannot hold a
-// lock (e.g. unwritable cache), it degrades to a no-op without failing verify.
-func adquirirTurnoVerify(principal string) func() {
+// adquirirTurnoArbol serializes concurrent verify runs on the SAME working
+// tree (m.Dir) while letting different task worktrees run non-exclusive gates
+// in parallel. Best-effort: an unwritable cache degrades to a no-op.
+func adquirirTurnoArbol(principal, dir string) func() {
 	if principal == "" || os.Getenv("HOOM_NO_VERIFY_LOCK") == "1" {
 		return func() {}
 	}
-	lockPath := hoomfs.LockPath(principal, "verify")
+	clean := filepath.Clean(dir)
+	if abs, err := filepath.Abs(clean); err == nil {
+		clean = abs
+	}
+	sum := sha256.Sum256([]byte(clean))
+	lockPath := hoomfs.LockPath(principal, "verify-tree-"+hex.EncodeToString(sum[:6]))
 	unlock, err := hoomfs.Lock(lockPath, 0)
 	if err == nil {
 		return unlock
@@ -585,7 +600,7 @@ func adquirirTurnoVerify(principal string) func() {
 	if !errors.Is(err, hoomfs.ErrLocked) {
 		return func() {}
 	}
-	fmt.Fprintf(os.Stderr, "hoom: esperando turno de verify (otro verify esta en curso en %s)...\n", principal)
+	fmt.Fprintf(os.Stderr, "hoom: esperando turno de verify (otro verify esta en curso en %s)...\n", dir)
 	unlock, err = hoomfs.Lock(lockPath, verifyLockWait)
 	if err != nil {
 		return func() {}

@@ -477,6 +477,11 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 		// and what the pilot's save runs of git: the writer does not change
 		// it (aclaracion 25)
 		pol.MaterialGit = FotoMaterialGit(dir)
+		// Allow a bounded (1 pause) blocking-questions artifact for the writer
+		// on this exact task when it has not already paused once.
+		if opt.Task != "" && !writerYaPauso(root, dir, opt.Task) {
+			pol.AllowPreguntas = preguntas.RelPath(opt.Task)
+		}
 	}
 	// what runs code in the next session, and git outside the task's
 	// branch: photographed for every role that executes, compared after the
@@ -595,9 +600,10 @@ func Run(root, base string, opt Options, w io.Writer) (Result, error) {
 	if !role.ReadOnly && len(res.Scope.Delivered()) == 0 {
 		return sinEntrega(w, root, &rec, res, role), nil
 	}
-	// If a spec-writing role left structured unanswered questions instead of
-	// guessing the spec, close cleanly in StatusWaitingAnswers (no verify/check).
-	if role.Scope == agents.ScopeSpecs {
+	// If a spec-writing role (or the writer in its bounded 1-pause blocking
+	// questions flow) left structured unanswered questions instead of guessing,
+	// close cleanly in StatusWaitingAnswers (no verify/check).
+	if role.Scope == agents.ScopeSpecs || (role.Scope == agents.ScopeCodigo && pol.AllowPreguntas != "") {
 		if slugPreg, doc, ok, perr := preguntasEntregadas(dir, opt.Task, res.Scope.Delivered()); ok {
 			if perr != nil {
 				return cerrar(w, root, &rec, res, "scope", 1, "preguntas invalidas: "+perr.Error()), nil
@@ -744,6 +750,22 @@ func esperandoRespuestas(w io.Writer, root string, rec *envelope.Record, res Res
 	res.Stage, res.ExitCode, res.Status = "preguntas", 0, envelope.StatusWaitingAnswers
 	fmt.Fprintf(w, "hoom agent: ESPERANDO RESPUESTAS - %s\n", note)
 	return registrar(root, rec, res, note)
+}
+
+// writerYaPauso reports whether the writer already paused once in
+// StatusWaitingAnswers on this task (bounding blocking questions to 1 pause).
+func writerYaPauso(root, dir, task string) bool {
+	for _, d := range []string{root, dir} {
+		if d == "" {
+			continue
+		}
+		for _, rec := range envelope.List(d) {
+			if rec.Task == task && rec.Role == "writer" && rec.Status == envelope.StatusWaitingAnswers {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // registrar writes the closing record from the Result it closes with.

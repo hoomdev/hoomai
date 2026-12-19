@@ -25,8 +25,11 @@ import (
 )
 
 const (
-	// MaxRonda caps question rounds per card to prevent unbounded back-and-forth.
+	// MaxRonda caps question rounds per card by default to prevent unbounded back-and-forth.
 	MaxRonda = 1
+	// MaxRondaAmpliada is the cap when a person explicitly authorizes one extra
+	// clarification round (permitir_otra_ronda: true).
+	MaxRondaAmpliada = 2
 	// MaxPreguntas caps how many questions one round may ask.
 	MaxPreguntas = 6
 	// CacheCaliente is the window during which --resume reuses a warm prompt cache.
@@ -57,10 +60,12 @@ type SubtareaPropuesta struct {
 // Documento is the full contents of .hoom/specs/<slug>.preguntas.yaml.
 type Documento struct {
 	Ronda               int                 `yaml:"ronda" json:"ronda"`
+	Rol                 string              `yaml:"rol,omitempty" json:"rol,omitempty"`
 	Resumen             string              `yaml:"resumen,omitempty" json:"resumen,omitempty"`
 	Preguntas           []Pregunta          `yaml:"preguntas" json:"preguntas"`
 	SubtareasPropuestas []SubtareaPropuesta `yaml:"subtareas_propuestas,omitempty" json:"subtareas_propuestas,omitempty"`
 	Nota                string              `yaml:"nota,omitempty" json:"nota,omitempty"`
+	PermitirOtraRonda   bool                `yaml:"permitir_otra_ronda,omitempty" json:"permitir_otra_ronda,omitempty"`
 	RespondidaPor       string              `yaml:"respondida_por,omitempty" json:"respondida_por,omitempty"`
 	RespondidaEn        *time.Time          `yaml:"respondida_en,omitempty" json:"respondida_en,omitempty"`
 }
@@ -84,9 +89,14 @@ func Parse(raw []byte) (Documento, error) {
 	if doc.Ronda == 0 {
 		doc.Ronda = 1
 	}
-	if doc.Ronda < 1 || doc.Ronda > MaxRonda {
-		return Documento{}, fmt.Errorf("ronda %d fuera de rango (maximo %d ronda por spec)", doc.Ronda, MaxRonda)
+	maxRonda := MaxRonda
+	if doc.PermitirOtraRonda {
+		maxRonda = MaxRondaAmpliada
 	}
+	if doc.Ronda < 1 || doc.Ronda > maxRonda {
+		return Documento{}, fmt.Errorf("ronda %d fuera de rango (maximo %d ronda por spec)", doc.Ronda, maxRonda)
+	}
+	doc.Rol = strings.TrimSpace(doc.Rol)
 	if len(doc.Preguntas) == 0 && len(doc.SubtareasPropuestas) == 0 {
 		return Documento{}, fmt.Errorf("el archivo de preguntas no contiene preguntas ni subtareas_propuestas")
 	}
@@ -191,6 +201,12 @@ func (d Documento) Pendientes() int {
 // It refuses when invoked inside a role's run (rol != "") and requires an
 // answer for every question in the document.
 func Responder(dir, slug string, respuestas map[string]string, nota, rol string) (Documento, error) {
+	return ResponderConOpciones(dir, slug, respuestas, nota, rol, false)
+}
+
+// ResponderConOpciones is Responder with the explicit human opt-in to allow
+// one additional clarification round (ronda 2, PermitirOtraRonda).
+func ResponderConOpciones(dir, slug string, respuestas map[string]string, nota, rol string, permitirOtraRonda bool) (Documento, error) {
 	if strings.TrimSpace(rol) != "" {
 		return Documento{}, fmt.Errorf("las preguntas las responde una persona, no un rol")
 	}
@@ -214,6 +230,9 @@ func Responder(dir, slug string, respuestas map[string]string, nota, rol string)
 	}
 	if strings.TrimSpace(nota) != "" {
 		doc.Nota = strings.TrimSpace(nota)
+	}
+	if permitirOtraRonda && doc.Ronda < MaxRondaAmpliada {
+		doc.PermitirOtraRonda = true
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	doc.RespondidaPor = gitx.Identity(dir)

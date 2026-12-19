@@ -105,7 +105,7 @@ func Bloquea(f Finding, c Contexto) (bloquea bool, motivo string) {
 	if sev != "medium" {
 		return false, ""
 	}
-	if file := strings.TrimSpace(f.File); file != "" && riesgo.CoincideAlguno(c.deRiesgo(), file) {
+	if file := strings.TrimSpace(f.File); file != "" && riesgo.EsRutaDeRiesgo(c.rutasEfectivas(), file) {
 		return true, "medium en ruta de riesgo: " + seguro(file)
 	}
 	if motivo, ok := c.riesgoIlegible(f.Task); ok {
@@ -249,13 +249,12 @@ func VeredictoDeTarea(all []*verdict.Verdict, arbol, slug string) *verdict.Verdi
 	return nil
 }
 
-// deRiesgo are the patterns of case 3 of Bloquea: c.Rutas.DeRiesgo, or the
-// defaults without rutas.
-func (c Contexto) deRiesgo() []string {
+// rutasEfectivas returns c.Rutas or the default base rutas when nil.
+func (c Contexto) rutasEfectivas() riesgo.Rutas {
 	if c.Rutas == nil {
-		return riesgo.RutasBase().DeRiesgo
+		return riesgo.RutasBase()
 	}
-	return c.Rutas.DeRiesgo
+	return *c.Rutas
 }
 
 // riesgoIlegible says whether the riesgo of task is unknown because its

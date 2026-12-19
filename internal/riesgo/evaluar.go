@@ -9,6 +9,10 @@ import (
 // always Alto (rule 2 of Clasificador.Evaluar).
 const TipoSeguridad = "seguridad"
 
+// TipoPrototipo is the tipo of an exploratory / navigable prototype card
+// with a declared lightweight contract (build+lint+smoke, 1 lens, no mutation).
+const TipoPrototipo = "prototipo"
+
 // UmbralProducto is the threshold in lines of producto (Tamano.Producto,
 // never insertions+deletions): past it, a Normal change gets the 4 lenses
 // of `hoom review`, the board requires the review of a Bajo or Normal card
@@ -37,6 +41,8 @@ const (
 	MotivoFueraDeBajo = "el cambio toca %s, fuera de las rutas de bajo riesgo: riesgo normal"
 	// MotivoSinTarjeta: rule 7, there is no task.
 	MotivoSinTarjeta = "sin tarjeta: riesgo normal"
+	// MotivoPrototipo: declared prototype card (lightweight contract, never silent).
+	MotivoPrototipo = "tarjeta de tipo prototipo: contrato liviano (declarado)"
 )
 
 // Tarjeta is what the rule of the effective riesgo reads of the task's card
@@ -134,6 +140,9 @@ func (c Clasificador) Evaluar(t Tarjeta, archivos []string) Evaluacion {
 	case declarado == Alto:
 		e.Efectivo, e.Motivo = Alto, fmt.Sprintf(MotivoDeclarado, Alto)
 		return e
+	case tarea && t.Tipo == TipoPrototipo:
+		e.Efectivo, e.Motivo = Bajo, MotivoPrototipo
+		return e
 	}
 	orden := make([]string, 0, len(archivos))
 	for _, f := range archivos {
@@ -143,7 +152,7 @@ func (c Clasificador) Evaluar(t Tarjeta, archivos []string) Evaluacion {
 	}
 	sort.Strings(orden)
 	for _, f := range orden {
-		if cl := c.Clase(f); (cl == ClaseProducto || cl == ClasePrueba) && CoincideAlguno(c.Rutas.DeRiesgo, f) {
+		if cl := c.Clase(f); (cl == ClaseProducto || cl == ClasePrueba) && EsRutaDeRiesgo(c.Rutas, f) {
 			e.Efectivo, e.Motivo = Alto, fmt.Sprintf(MotivoRutaDeRiesgo, f)
 			return e
 		}
@@ -164,6 +173,22 @@ func (c Clasificador) Evaluar(t Tarjeta, archivos []string) Evaluacion {
 	}
 	e.Efectivo, e.Motivo = Normal, fmt.Sprintf(MotivoDeclarado, Normal)
 	return e
+}
+
+// RutasDisparadoras returns all product/test files in archivos that match
+// c.Rutas.DeRiesgo (and are not excluded by ExcluirDeRiesgo), sorted.
+func (c Clasificador) RutasDisparadoras(archivos []string) []string {
+	var out []string
+	for _, f := range archivos {
+		if f == "" {
+			continue
+		}
+		if cl := c.Clase(f); (cl == ClaseProducto || cl == ClasePrueba) && EsRutaDeRiesgo(c.Rutas, f) {
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Mayor is the higher of the riesgos a and b in the order of Vocabulario

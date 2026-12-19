@@ -94,6 +94,16 @@ type Record struct {
 	// hoom.yaml has the section `encierro`; without it the record has no
 	// key.
 	Encierro *encierro.Info `json:"encierro,omitempty"`
+	// Independencia records the honest independence level of the review:
+	// cruzada | cruzada-declarada | mismo-provider-otro-modelo |
+	// mismo-provider-mismo-modelo | desconocida.
+	Independencia string `json:"independencia,omitempty"`
+	// WriterModel and WriterSessionID record the writer's model and provider
+	// session id from its last run meta, making isolated-session review
+	// auditable on disk.
+	WriterModel             string `json:"writer_model,omitempty"`
+	WriterSessionID         string `json:"writer_session_id,omitempty"`
+	SesionAisladaVerificada *bool  `json:"sesion_aislada_verificada,omitempty"`
 }
 
 // LensRun pairs a lens with the run that applied it.

@@ -173,7 +173,7 @@ func column(ev Evidence) (string, []string, string, string) {
 				"falta revisar lo nuevo desde la ultima review",
 				"hoom review"+task+" --spec "+spec+" --delta")
 		default:
-			motivo, plain := faltaReview(efectivoEv(ev), lines)
+			motivo, plain := faltaReview(efectivoEv(ev), lines, umbralProductoEv(ev))
 			fail(motivo, plain, "hoom review"+task+" --spec "+spec)
 		}
 	}
@@ -390,7 +390,7 @@ func meter(ev Evidence) CardEvidence {
 		Source: ev.Source, Dir: ev.Dir, Spec: specOf(ev), SpecExists: ev.SpecExists,
 		LintIssues: nonNil(ev.LintIssues), Criteria: len(ev.Criteria),
 		Untraced: nonNil(ev.Untraced), Approval: ev.Approval,
-		BlockingFindings: blocking(ev),
+		BlockingFindings: blocking(ev), ReadyKind: ev.ReadyKind,
 	}
 	if ev.SpecExists && len(ev.LintIssues) == 0 {
 		m.Traced = len(ev.Criteria) - len(ev.Untraced)

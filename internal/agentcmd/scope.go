@@ -549,6 +549,10 @@ type Policy struct {
 	// violation, whatever Allow says. PolicyFor never fills it: agentcmd.Run
 	// does; nil = nothing compared.
 	MaterialGit MaterialGit
+	// AllowPreguntas, when non-empty, permits the writer (ScopeCodigo) to
+	// write ONLY this exact .hoom/specs/<task>.preguntas.yaml path (bounded
+	// to 1 blocking-question pause) without lifting the deny on spec .md files.
+	AllowPreguntas string
 }
 
 // defaultAllow / defaultDeny per scope shape. The test globs cover the usual
@@ -634,8 +638,12 @@ func matchSegments(pat, seg []string) bool {
 	return len(seg) == 0
 }
 
-// allowedBy evaluates the role policy for one path: deny wins over allow.
+// allowedBy evaluates the role policy for one path: deny wins over allow,
+// except for the exact task questions artifact when AllowPreguntas is set.
 func allowedBy(p string, pol Policy) (bool, string) {
+	if pol.AllowPreguntas != "" && filepath.ToSlash(p) == pol.AllowPreguntas {
+		return true, ""
+	}
 	for _, g := range pol.Deny {
 		if matchGlob(g, p) {
 			return false, g

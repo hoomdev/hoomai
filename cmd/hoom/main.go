@@ -56,7 +56,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/verifycmd"
 )
 
-var version = "0.18.0"
+var version = "0.19.0"
 
 // usage is assembled, not copied: the 'Flags de verify:' block IS
 // verifycmd.UsageText, so 'hoom help' and 'hoom verify --help' cannot
@@ -91,12 +91,14 @@ Comandos:
               la rama ya integrada, sella la tarea: hoom archivar)
               | discard <slug> [--yes]: vuelve a HEAD lo sin guardar fuera de .hoom/
   item        La tarjeta como archivo (.hoom/items/<slug>.yaml, viaja en git):
-              add "<titulo>" [--tipo t] [--prioridad p] [--riesgo r]
+              add "<titulo>" [--tipo feature|bug|refactor|seguridad|docs|test|prototipo]
+              [--prioridad p] [--riesgo r] [--reviewer-provider p] [--reviewer-model m]
               [--presupuesto-usd x] [--pedido "..."] [--slug s] | list | show <slug>
               [--auto hasta-humano] (piloto automatico; exige
               --presupuesto-usd)
               | save <slug> (commitea lo que la tarjeta tiene sin guardar)
               | set <slug> [--riesgo bajo|normal|alto] [--auto hasta-humano|no]
+              [--reviewer-provider p|auto] [--reviewer-model m|auto]
               [--presupuesto-usd x] (lo cambia una persona)   [--json]
   board       El tablero: la columna de cada item sale de su evidencia
               (spec, aprobacion, tests, veredicto, review, cierre); nadie la
@@ -110,10 +112,11 @@ Comandos:
               por accion (? muestra las teclas) y cada accion ejecuta un verbo
               de la tarjeta (pedir, siguiente, aprobar, guardar, integrar,
               reanudar, usar); necesita una terminal (sin ella: hoom board)
-  piloto      El piloto automatico de una tarjeta en primer plano: guarda,
-              decide y lanza hasta tu proxima columna o un tope; una linea por
+  piloto      El piloto automatico de una tarjeta o de la cola en primer plano:
+              guarda, decide y lanza hasta tu proxima columna o un tope; una linea por
               decision; nunca aprueba ni integra (auto: hasta-humano)
-              <slug> [--json]
+              <slug> [--json] | --cola [--concurrencia N] [--disenar] [--max-usd X] [--json]
+              | --disenar [--concurrencia N] [--max-usd X] [--json]
   costo       Costo por tarea, con la ventana de la cuenta durante los runs:
               tokens por provider (nuevos, cache leido, salida, razonamiento),
               USD equivalente API y movimiento de las ventanas de 5h y de la
@@ -183,10 +186,11 @@ La tarjeta (cada verbo es una accion de la tarjeta, la misma que en el Studio):
   siguiente   Hace la accion principal de la tarjeta; nunca aprueba ni integra
   aprobar     Aprueba el spec de la tarjeta con tu identidad [--si]
   integrar    Cierra la tarea de la tarjeta, como 'hoom task done' [--si]
+              [--merge [--borrar-rama] | --pr]
   guardar     Guarda en git lo que la tarjeta tiene sin guardar
   reanudar    Retoma la sesion del trabajo cortado de la tarjeta
   preguntas   Ver o responder preguntas de diseno de una tarjeta:
-              preguntas show <slug> | responder <slug> [--recomendadas] [--continuar]
+              preguntas show <slug> | responder <slug> [--recomendadas] [--continuar] [--otra-ronda]
   preparar    Lanza al arquitecto para analizar la tarjeta y dejar preguntas o el spec
   La tarjeta sale del argumento <slug>, de la carpeta (dentro de
   .hoom/worktrees/<slug>/) o de la fijada con 'hoom usar', en ese orden, y

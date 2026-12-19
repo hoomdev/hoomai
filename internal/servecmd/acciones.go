@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hoomdev/hoomai/internal/agentcmd"
 	"github.com/hoomdev/hoomai/internal/approval"
 	"github.com/hoomdev/hoomai/internal/boardcmd"
 	"github.com/hoomdev/hoomai/internal/cockpitcmd"
@@ -453,10 +454,12 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		Riesgo         string   `json:"riesgo"`
 		Pedido         string   `json:"pedido"`
 		Slug           string   `json:"slug"`
-		PresupuestoUSD *float64 `json:"presupuesto_usd"`
-		Auto           string   `json:"auto"`
-		DependeDe      []string `json:"depende_de"`
-		Padre          string   `json:"padre"`
+		PresupuestoUSD   *float64 `json:"presupuesto_usd"`
+		Auto             string   `json:"auto"`
+		DependeDe        []string `json:"depende_de"`
+		Padre            string   `json:"padre"`
+		ReviewerProvider string   `json:"reviewer_provider"`
+		ReviewerModel    string   `json:"reviewer_model"`
 	}
 	if _, err := decodeStrict(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -471,6 +474,7 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		Riesgo: body.Riesgo, Pedido: body.Pedido, Slug: body.Slug,
 		PresupuestoUSD: body.PresupuestoUSD, Auto: body.Auto,
 		DependeDe: body.DependeDe, Padre: body.Padre,
+		ReviewerProvider: body.ReviewerProvider, ReviewerModel: body.ReviewerModel,
 	})
 	if err != nil {
 		code := http.StatusBadRequest
@@ -497,22 +501,26 @@ func (s *Server) setCard(w http.ResponseWriter, r *http.Request) {
 		PresupuestoUSD *float64  `json:"presupuesto_usd"`
 		TopePalabras   *int      `json:"tope_palabras"`
 		TopeCriterios  *int      `json:"tope_criterios"`
-		Motivo         *string   `json:"motivo"`
-		DependeDe      *[]string `json:"depende_de"`
-		Padre          *string   `json:"padre"`
+		Motivo           *string   `json:"motivo"`
+		DependeDe        *[]string `json:"depende_de"`
+		Padre            *string   `json:"padre"`
+		ReviewerProvider *string   `json:"reviewer_provider"`
+		ReviewerModel    *string   `json:"reviewer_model"`
 	}
 	if _, err := decodeStrict(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	cambios := item.Cambios{
-		Riesgo:         body.Riesgo,
-		PresupuestoUSD: body.PresupuestoUSD,
-		TopePalabras:   body.TopePalabras,
-		TopeCriterios:  body.TopeCriterios,
-		TopeMotivo:     body.Motivo,
-		DependeDe:      body.DependeDe,
-		Padre:          body.Padre,
+		Riesgo:           body.Riesgo,
+		PresupuestoUSD:   body.PresupuestoUSD,
+		TopePalabras:     body.TopePalabras,
+		TopeCriterios:    body.TopeCriterios,
+		TopeMotivo:       body.Motivo,
+		DependeDe:        body.DependeDe,
+		Padre:            body.Padre,
+		ReviewerProvider: body.ReviewerProvider,
+		ReviewerModel:    body.ReviewerModel,
 	}
 	if body.Auto != nil {
 		a := strings.TrimSpace(*body.Auto)
@@ -568,17 +576,19 @@ func (s *Server) raiseFinding(w http.ResponseWriter, r *http.Request) {
 }
 
 // responderPreguntas records a person's answers to .hoom/specs/<slug>.preguntas.yaml
-// and optionally relaunches the architect (using warm --resume when applicable).
+// and optionally relaunches the role that left the questions (arquitecto, writer,
+// analista or designer; using warm --resume when applicable).
 func (s *Server) responderPreguntas(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	var body struct {
-		Respuestas map[string]string `json:"respuestas"`
-		Nota       string            `json:"nota"`
-		Continuar  bool              `json:"continuar"`
-		Provider   string            `json:"provider"`
-		Model      string            `json:"model"`
-		Effort     string            `json:"effort"`
-		BudgetUSD  *float64          `json:"budget_usd"`
+		Respuestas        map[string]string `json:"respuestas"`
+		Nota              string            `json:"nota"`
+		Continuar         bool              `json:"continuar"`
+		PermitirOtraRonda bool              `json:"permitir_otra_ronda"`
+		Provider          string            `json:"provider"`
+		Model             string            `json:"model"`
+		Effort            string            `json:"effort"`
+		BudgetUSD         *float64          `json:"budget_usd"`
 	}
 	if _, err := decodeStrict(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -588,7 +598,7 @@ func (s *Server) responderPreguntas(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	saved, err := preguntas.Responder(s.evidenceDir(c), slug, body.Respuestas, body.Nota, "")
+	saved, err := preguntas.ResponderConOpciones(s.evidenceDir(c), slug, body.Respuestas, body.Nota, "", body.PermitirOtraRonda)
 	if err != nil {
 		code := http.StatusBadRequest
 		if strings.Contains(err.Error(), "no hay preguntas") {
@@ -599,18 +609,150 @@ func (s *Server) responderPreguntas(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := map[string]any{"preguntas": saved}
 	if body.Continuar {
-		lr, code, lerr := s.start(r.Context(), slug, launchReq{
-			Action:    boardcmd.ActPedirArquitecto,
-			Provider:  body.Provider,
-			Model:     body.Model,
-			Effort:    body.Effort,
-			BudgetUSD: body.BudgetUSD,
-		})
-		if lerr != nil {
-			writeError(w, code, lerr.Error())
-			return
+		rol := lanzar.RolEsperandoRespuestas(s.m.Dir, slug)
+		if rol == "" {
+			rol = strings.TrimSpace(saved.Rol)
 		}
-		resp["launch"] = lr
+		switch rol {
+		case "writer":
+			lr, code, lerr := s.start(r.Context(), slug, launchReq{
+				Action:    boardcmd.ActPedirWriter,
+				Provider:  body.Provider,
+				Model:     body.Model,
+				Effort:    body.Effort,
+				BudgetUSD: body.BudgetUSD,
+			})
+			if lerr != nil {
+				writeError(w, code, lerr.Error())
+				return
+			}
+			resp["launch"] = lr
+		case "analista", "designer":
+			lr, code, lerr := s.relanzarRolDirecto(slug, rol, saved, body.Provider, body.Model, body.Effort, body.BudgetUSD)
+			if lerr != nil {
+				writeError(w, code, lerr.Error())
+				return
+			}
+			resp["launch"] = lr
+		default:
+			lr, code, lerr := s.start(r.Context(), slug, launchReq{
+				Action:    boardcmd.ActPedirArquitecto,
+				Provider:  body.Provider,
+				Model:     body.Model,
+				Effort:    body.Effort,
+				BudgetUSD: body.BudgetUSD,
+			})
+			if lerr != nil {
+				writeError(w, code, lerr.Error())
+				return
+			}
+			resp["launch"] = lr
+		}
 	}
 	writeJSON(w, resp)
+}
+
+// relanzarRolDirecto relaunches a spec-writing role that does not have its own
+// card action (analista, designer) after its .preguntas.yaml is answered.
+func (s *Server) relanzarRolDirecto(slug, rol string, saved preguntas.Documento, provider, model, effort string, budget *float64) (launchResp, int, error) {
+	id := envelope.NewID()
+	prompt := fmt.Sprintf("Continua el trabajo de la tarjeta %s con las decisiones respondidas.\n\n%s", slug, saved.BloqueRespuestas())
+	o := agentcmd.Options{
+		Role:       rol,
+		Provider:   strings.TrimSpace(provider),
+		Task:       slug,
+		Prompt:     prompt,
+		Model:      strings.TrimSpace(model),
+		Effort:     strings.TrimSpace(effort),
+		EnvelopeID: id,
+	}
+	if budget != nil {
+		o.BudgetUSD = *budget
+		o.BudgetSet = true
+	}
+	if o.Provider != "" {
+		if sid := lanzar.SesionPreguntasCaliente(s.m.Dir, slug, o.Provider, time.Now().UTC()); sid != "" {
+			o.ResumeID = sid
+		}
+	}
+	s.launches.Add(1)
+	go func() {
+		defer s.launches.Done()
+		_, _ = agentcmd.Run(s.m.Dir, s.m.BaseBranch, o, io.Discard)
+	}()
+	return launchResp{EnvelopeID: id, Role: rol, Provider: o.Provider}, 0, nil
+}
+
+// estadoPilotoCola reports whether a multi-card queue pilot is currently
+// running and the last finished ColaResultado.
+func (s *Server) estadoPilotoCola(w http.ResponseWriter, r *http.Request) {
+	s.colaMu.Lock()
+	activa := s.colaActiva
+	ultimo := s.colaUltimo
+	s.colaMu.Unlock()
+	writeJSON(w, map[string]any{"activa": activa, "ultimo": ultimo})
+}
+
+// iniciarPilotoCola starts pilotocmd.CorrerCola asynchronously from the Studio
+// (same code path as `hoom piloto --cola` / `--disenar`).
+func (s *Server) iniciarPilotoCola(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Concurrencia int     `json:"concurrencia"`
+		Disenar      bool    `json:"disenar"`
+		SoloDisenar  bool    `json:"solo_disenar"`
+		MaxUSD       float64 `json:"max_usd"`
+	}
+	if _, err := decodeStrict(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Concurrencia < 0 {
+		writeError(w, http.StatusBadRequest, "concurrencia debe ser mayor que 0")
+		return
+	}
+	if body.MaxUSD < 0 {
+		writeError(w, http.StatusBadRequest, "max_usd no puede ser negativo")
+		return
+	}
+	s.colaMu.Lock()
+	if s.colaActiva {
+		s.colaMu.Unlock()
+		writeError(w, http.StatusConflict, "ya hay un piloto de cola en curso")
+		return
+	}
+	s.colaActiva = true
+	s.colaMu.Unlock()
+
+	conc := body.Concurrencia
+	if conc == 0 {
+		conc = s.m.AutonomiaOrDefault().Concurrencia
+		if conc <= 0 {
+			conc = pilotocmd.DefaultConcurrenciaCola
+		}
+	}
+	s.launches.Add(1)
+	go func() {
+		defer s.launches.Done()
+		res, _ := pilotocmd.CorrerCola(context.Background(), pilotocmd.ColaOpciones{
+			Root:         s.m.Dir,
+			Concurrencia: conc,
+			Disenar:      body.Disenar,
+			SoloDisenar:  body.SoloDisenar,
+			MaxUSD:       body.MaxUSD,
+			Lanzar:       lanzar.Params{Root: s.m.Dir, Runs: s.runs},
+		})
+		s.colaMu.Lock()
+		rCopy := res
+		s.colaUltimo = &rCopy
+		s.colaActiva = false
+		s.colaMu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":           true,
+		"concurrencia": conc,
+		"disenar":      body.Disenar || body.SoloDisenar,
+		"solo_disenar": body.SoloDisenar,
+	})
 }

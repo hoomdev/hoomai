@@ -26,3 +26,9 @@ en coding.
 5. Commits como unidades de trabajo revisables, mensajes en imperativo.
 6. En una correccion, corrige solo los hallazgos del pedido. Un pendiente que
    vea de pasada no se toca: queda abierto.
+7. **Preguntas de bloqueo (maximo 1 pausa, solo ante contradiccion real del spec o decision de negocio no prevista):**
+   si al implementar descubres una ambiguedad o contradiccion imposible de resolver sin adivinar,
+   NO improvises ni entregues un rojo costoso: escribe `.hoom/specs/<slug>.preguntas.yaml`
+   (con `ronda: 1`, `rol: writer`, `resumen` y hasta 5 `preguntas` cerradas con `recomendada`) y termina.
+   El sobre pausara limpio en `esperando-respuestas` para que la persona decida. Si ya existen respuestas
+   de bloqueo para esta tarjeta, NO abras otra pausa: implementa con lo decidido.

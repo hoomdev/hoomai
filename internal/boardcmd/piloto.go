@@ -15,6 +15,7 @@ import (
 	"github.com/hoomdev/hoomai/internal/reviewcmd"
 	"github.com/hoomdev/hoomai/internal/riesgo"
 	"github.com/hoomdev/hoomai/internal/runcmd"
+	"github.com/hoomdev/hoomai/internal/taskcmd"
 	"github.com/hoomdev/hoomai/internal/verdict"
 )
 
@@ -25,6 +26,9 @@ const (
 	// PasoCerrarHallazgos closes Hallazgos as corregido, without a model and
 	// outside a run (whoever runs the pilot does it: see pilotocmd).
 	PasoCerrarHallazgos = "cerrar-hallazgos"
+	// PasoVerifyCierre runs `hoom verify --cierre` and commits the verdict
+	// (0 AI tokens) when the only blocker left is sin-cierre.
+	PasoVerifyCierre = "verify-cierre"
 	// PasoDetenerse stops the pilot; Why says why.
 	PasoDetenerse = "detenerse"
 )
@@ -49,6 +53,8 @@ const (
 	ReglaRondaWriter     = "ronda-writer"
 	ReglaRondaReview     = "ronda-review"
 	ReglaRondaCierre     = "ronda-cierre"
+	// ReglaVerifyCierre is the rule of PasoVerifyCierre.
+	ReglaVerifyCierre = "verify-cierre"
 )
 
 // Estado is everything Piloto needs about one card, already read by whoever
@@ -359,6 +365,15 @@ func (p piloto) decidir() PilotDecision {
 	if c.Red != nil && !pasa {
 		return parar(9, "la tarjeta esta en rojo: "+c.Red.Plain)
 	}
+	// Deterministic closing verify (0 tokens): when everything is green and
+	// reviewed and the ONLY pending item is sin-cierre (a gate left in
+	// no_aplica by aplica_en), run `hoom verify --cierre` automatically.
+	if c.Column == ColReview && c.Evidence.ReadyKind == taskcmd.ReadySinCierre &&
+		c.Evidence.Verdict == "green" && c.Evidence.FingerprintMatch &&
+		(!c.Evidence.ReviewRequired || c.Evidence.ReviewID != "") &&
+		len(c.Evidence.BlockingFindings) == 0 && len(c.Missing) == 1 {
+		return PilotDecision{Paso: PasoVerifyCierre, Regla: ReglaVerifyCierre}
+	}
 	name := p.nombreColumna()
 	if hay && last.Record.Columna != "" && columnIndex(c.Column) <= columnIndex(last.Record.Columna) {
 		return parar(10, "la tarjeta no avanzo (sigue en "+name+"): el piloto no reintenta")
@@ -446,6 +461,18 @@ func (p piloto) lanzar(l lanzamiento, a Action) PilotDecision {
 	if l.provider != "" {
 		elegir(l.provider)
 	} else {
+		if a.Role == "reviewer" {
+			if pinned := strings.TrimSpace(c.Item.ReviewerProvider); pinned != "" {
+				elegir(pinned)
+			}
+			// Prefer cross-provider options before falling back to an
+			// explicitly authorized same-provider isolated option.
+			for i := range a.Providers {
+				if elegido == nil && conTope(a.Providers[i]) && !a.Providers[i].SameProvider {
+					elegido = &a.Providers[i]
+				}
+			}
+		}
 		if last, hay := p.ultimo(); hay {
 			elegir(last.Record.Provider)
 		}
@@ -464,7 +491,7 @@ func (p piloto) lanzar(l lanzamiento, a Action) PilotDecision {
 	d := PilotDecision{
 		Launch: true, Paso: PasoLanzar, Action: a.ID, Role: a.Role, Provider: elegido.Name,
 		Pedido: l.pedido, Regla: l.regla, Intento: l.intento, Ronda: l.ronda, Resume: l.resume,
-		Delta: l.delta, Hallazgos: l.hallazgos, Bloqueantes: l.bloqueantes, Caso: l.caso,
+		Delta: l.delta, SameProvider: elegido.SameProvider, Hallazgos: l.hallazgos, Bloqueantes: l.bloqueantes, Caso: l.caso,
 	}
 	if elegido.Budget {
 		d.BudgetUSD = *a.BudgetUSD
@@ -643,6 +670,17 @@ func (p piloto) empezarRonda() PilotDecision {
 			return p.lanzarConProvider(lanzamiento{caso: 7, accion: ActPedirRefutador, regla: ReglaRondaRefutador,
 				ronda: n, hallazgos: ids, bloqueantes: k, pedido: PedidoRondaRefutador(n, p.c.Slug, ids)}, "refutador")
 		}
+	} else if p.e.Politica.RondaLigeraNormal {
+		// Opt-in light round for normal/bajo cards: skip refutador and blind
+		// test-writer; send directly to writer requiring a test citing each
+		// finding ID + fix + green verify, then cerrar-hallazgos -> delta review.
+		ids := make([]string, 0, k)
+		for _, f := range p.e.Bloqueantes {
+			ids = append(ids, f.ID)
+		}
+		return p.lanzarConProvider(lanzamiento{caso: 7, accion: ActPedirWriter, regla: ReglaRondaWriter,
+			ronda: n, hallazgos: ids, bloqueantes: k,
+			pedido: PedidoRondaLigeraWriter(n, p.c.Slug, p.e.Bloqueantes)}, "writer")
 	}
 	return p.testWriterDeRonda(n, k)
 }
@@ -692,6 +730,7 @@ func (p piloto) writerDeRonda(last Sobre) PilotDecision {
 		return parar(7, fmt.Sprintf("el arreglo de la ronda %d quedo rojo en %s: te toca", n, strings.Join(gatesEnRojo(v), ", ")))
 	}
 	deLaRonda := trasplantadosDeRonda(p.e, n)
+	ligera := esRondaLigera(p.e, deLaRonda)
 	antes := ""
 	for _, s := range p.e.Sobres {
 		if s.Record.Role == "test-writer" && s.Record.Ronda == n {
@@ -706,14 +745,26 @@ func (p piloto) writerDeRonda(last Sobre) PilotDecision {
 	var ids, sinTest []string
 	evidencias := map[string]string{}
 	for _, f := range p.e.Bloqueantes {
-		ruta := citaDeRonda(p.e, f.ID, deLaRonda)
+		var ruta string
+		if ligera {
+			if cs := p.e.Citas[f.ID]; len(cs) > 0 {
+				ruta = cs[0]
+			}
+		} else {
+			ruta = citaDeRonda(p.e, f.ID, deLaRonda)
+		}
 		if ruta == "" {
 			sinTest = append(sinTest, f.ID)
 			continue
 		}
 		ids = append(ids, f.ID)
-		evidencias[f.ID] = fmt.Sprintf("ronda %d: el test %s cita el hallazgo; veredicto %s rojo antes del arreglo; despues, veredicto %s con todos los demas gates en pass",
-			n, ruta, antes, v.ID)
+		if ligera {
+			evidencias[f.ID] = fmt.Sprintf("ronda %d (ligera): el test %s cita el hallazgo; veredicto %s con todos los demas gates en pass",
+				n, ruta, v.ID)
+		} else {
+			evidencias[f.ID] = fmt.Sprintf("ronda %d: el test %s cita el hallazgo; veredicto %s rojo antes del arreglo; despues, veredicto %s con todos los demas gates en pass",
+				n, ruta, antes, v.ID)
+		}
 	}
 	if len(ids) == 0 {
 		return parar(7, fmt.Sprintf("quedan hallazgos sin test en la ronda %d: %s: te toca", n, strings.Join(sinTest, ", ")))
@@ -729,13 +780,26 @@ func (p piloto) writerDeRonda(last Sobre) PilotDecision {
 // `quedan hallazgos sin test en la ronda <n>: <ids>: te toca`.
 func SinTestDeRonda(e Estado, n int) []string {
 	deLaRonda := trasplantadosDeRonda(e, n)
+	ligera := esRondaLigera(e, deLaRonda)
 	var out []string
 	for _, f := range e.Bloqueantes {
+		if ligera {
+			if len(e.Citas[f.ID]) == 0 {
+				out = append(out, f.ID)
+			}
+			continue
+		}
 		if citaDeRonda(e, f.ID, deLaRonda) == "" {
 			out = append(out, f.ID)
 		}
 	}
 	return out
+}
+
+// esRondaLigera says whether round n ran under opt-in ronda_ligera_normal
+// (no blind test-writer step on a normal/bajo card).
+func esRondaLigera(e Estado, deLaRonda map[string]bool) bool {
+	return len(deLaRonda) == 0 && e.Politica.RondaLigeraNormal && e.Tarjeta.Evidence.Riesgo != riesgo.Alto
 }
 
 // trasplantadosDeRonda are the paths the test-writer of round n
@@ -920,4 +984,15 @@ func PedidoRondaTestWriter(n int, slug string, hallazgos []finding.Item) string 
 func PedidoRondaWriter(n int, slug string, rutas []string) string {
 	return fmt.Sprintf("Ronda %d de hallazgos de %s. Estos tests fallan y cada uno cita su hallazgo: %s. Corrige el codigo hasta que pasen. No toques esos tests.",
 		n, slug, strings.Join(rutas, ", "))
+}
+
+// PedidoRondaLigeraWriter is the writer's pedido for an opt-in light findings
+// round on a normal/bajo card (autonomia.ronda_ligera_normal: true).
+func PedidoRondaLigeraWriter(n int, slug string, hallazgos []finding.Item) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Ronda %d (ligera) de hallazgos de %s. Por cada hallazgo agrega o actualiza un test que cite su id y corrige el codigo hasta que verify quede verde:", n, slug)
+	for _, f := range hallazgos {
+		fmt.Fprintf(&b, "\n%s [%s] %s: %s", f.ID, f.Severity, f.File, f.Description)
+	}
+	return b.String()
 }

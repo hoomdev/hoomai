@@ -90,6 +90,20 @@ type Ajuste struct {
 	// changes nothing in verify: the same commands, states and JSON, with
 	// or without ejecutar.
 	WorktreesRelativos bool
+	// Review holds machine-local reviewer preferences (provider, model,
+	// same_provider) from `.hoom/local.yaml`, read from the main checkout.
+	// Useful for developers with a single installed CLI without editing the
+	// shared project hoom.yaml.
+	Review *ReviewLocal
+}
+
+// ReviewLocal is the optional `review:` section of `.hoom/local.yaml`
+// (machine-local, gitignored): fallback preferences when a card and the
+// project's hoom.yaml do not specify them.
+type ReviewLocal struct {
+	Provider     string `yaml:"provider,omitempty" json:"provider,omitempty"`
+	Model        string `yaml:"model,omitempty" json:"model,omitempty"`
+	SameProvider *bool  `yaml:"same_provider,omitempty" json:"same_provider,omitempty"`
 }
 
 // Leer reads the .hoom/local.yaml of the verified tree dir (the manifest's
@@ -111,6 +125,25 @@ type Ajuste struct {
 // runs no gate and writes no verdict. On a nil error the Ajuste is never
 // nil.
 func Leer(dir string, gates []string) (*Ajuste, error) {
+	return leer(dir, gates, true)
+}
+
+// LeerReview reads only the machine-local `review:` section of
+// `.hoom/local.yaml` from the main checkout (enforcing regular-file and
+// gitignore rules, without requiring the manifest's gate list). Returns
+// (nil, nil) when `.hoom/local.yaml` does not exist or has no `review:` key.
+func LeerReview(dir string) (*ReviewLocal, error) {
+	a, err := leer(dir, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	if a == nil {
+		return nil, nil
+	}
+	return a.Review, nil
+}
+
+func leer(dir string, gates []string, checkGates bool) (*Ajuste, error) {
 	principal, enGit := principalDe(dir)
 	a := &Ajuste{Principal: principal, Rel: rel(principal, dir)}
 	raw, err := leerArchivo(principal)
@@ -123,7 +156,7 @@ func Leer(dir string, gates []string) (*Ajuste, error) {
 	a.Existe = true
 	sum := sha256.Sum256(raw)
 	a.SHA256 = hex.EncodeToString(sum[:])
-	if err := a.validar(raw, gates); err != nil {
+	if err := a.validar(raw, gates, checkGates); err != nil {
 		return nil, err
 	}
 	if enGit {
@@ -215,12 +248,12 @@ func leerArchivo(principal string) ([]byte, error) {
 // validar fills a from the file's bytes raw and checks them, in the order
 // of Leer: what cannot be understood, then the four fixed errors but the
 // ignore.
-func (a *Ajuste) validar(raw []byte, gates []string) error {
+func (a *Ajuste) validar(raw []byte, gates []string, checkGates bool) error {
 	raiz, err := documento(raw)
 	if err != nil {
 		return err
 	}
-	var ejecutar, enElHost, relativos *yaml.Node
+	var ejecutar, enElHost, relativos, rev *yaml.Node
 	var desconocida string
 	for i := 0; raiz != nil && i+1 < len(raiz.Content); i += 2 {
 		k, v := raiz.Content[i], alias(raiz.Content[i+1])
@@ -243,6 +276,11 @@ func (a *Ajuste) validar(raw []byte, gates []string) error {
 				return defecto("la clave %q esta repetida", k.Value)
 			}
 			relativos = v
+		case "review":
+			if rev != nil {
+				return defecto("la clave %q esta repetida", k.Value)
+			}
+			rev = v
 		default:
 			if desconocida == "" {
 				desconocida = k.Value
@@ -275,18 +313,79 @@ func (a *Ajuste) validar(raw []byte, gates []string) error {
 		}
 		a.WorktreesRelativos = si
 	}
+	if rev != nil && !nulo(rev) {
+		r, err := leerReviewLocal(rev)
+		if err != nil {
+			return err
+		}
+		a.Review = r
+	}
 	if desconocida != "" {
 		return fmt.Errorf(ErrClaveDesconocida, desconocida)
 	}
 	if a.Ejecutar != "" && !strings.Contains(a.Ejecutar, "{cmd}") {
 		return errors.New(ErrSinCmd)
 	}
-	for _, g := range a.EnElHost {
-		if !slices.Contains(gates, g) {
-			return fmt.Errorf(ErrGateDesconocido, g)
+	if checkGates {
+		for _, g := range a.EnElHost {
+			if !slices.Contains(gates, g) {
+				return fmt.Errorf(ErrGateDesconocido, g)
+			}
 		}
 	}
 	return nil
+}
+
+func leerReviewLocal(n *yaml.Node) (*ReviewLocal, error) {
+	if n.Kind != yaml.MappingNode {
+		return nil, defecto("review tiene que ser un mapa (provider, model, same_provider)")
+	}
+	out := &ReviewLocal{}
+	vistos := map[string]bool{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], alias(n.Content[i+1])
+		if k.Kind != yaml.ScalarNode {
+			return nil, defecto("review: cada clave tiene que ser un texto")
+		}
+		if vistos[k.Value] {
+			return nil, defecto("review: la clave %q esta repetida", k.Value)
+		}
+		vistos[k.Value] = true
+		if nulo(v) {
+			continue
+		}
+		switch k.Value {
+		case "provider":
+			if v.Kind != yaml.ScalarNode {
+				return nil, defecto("review.provider tiene que ser un texto")
+			}
+			out.Provider = strings.TrimSpace(v.Value)
+		case "model":
+			if v.Kind != yaml.ScalarNode {
+				return nil, defecto("review.model tiene que ser un texto")
+			}
+			m := strings.TrimSpace(v.Value)
+			if strings.HasPrefix(m, "-") {
+				return nil, defecto("review.model no puede empezar con '-'")
+			}
+			out.Model = m
+		case "same_provider":
+			if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!bool" {
+				return nil, defecto("review.same_provider tiene que ser true o false")
+			}
+			var b bool
+			if err := v.Decode(&b); err != nil {
+				return nil, defecto("review.same_provider tiene que ser true o false")
+			}
+			out.SameProvider = &b
+		default:
+			return nil, defecto("review: clave desconocida %q (validas: provider, model, same_provider)", k.Value)
+		}
+	}
+	if out.Provider == "" && out.Model == "" && out.SameProvider == nil {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // booleano is the value of worktrees_relativos: true only for a YAML

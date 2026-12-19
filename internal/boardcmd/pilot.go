@@ -64,6 +64,9 @@ type PilotDecision struct {
 	// Delta asks the review to continue the card's chainable review
 	// (lanzar.Request.Delta).
 	Delta bool
+	// SameProvider is true when the chosen reviewer provider also wrote code
+	// and same-provider isolated review was explicitly authorized.
+	SameProvider bool
 	// Hallazgos are the finding ids the step works on: the ones the
 	// refutador or the round's test-writer receives, or the ones
 	// PasoCerrarHallazgos closes. nil when the step has none.

@@ -15,6 +15,10 @@ razonamiento alto.
 1. Objetivo (que se construye y por que).
 2. No-goals (que queda explicitamente fuera).
 3. Contratos: firmas publicas, endpoints, esquemas, tipos.
+   Incluye una mini-seccion compacta **"Mapa de archivos y contratos"** (5-10 lineas)
+   con las rutas exactas a crear/modificar y los archivos clave de referencia
+   (modelos, rutas, componentes UI existentes) para evitar exploracion repetida
+   en test-writer y writer.
 4. Casos limite y errores esperados.
 5. Criterios de aceptacion verificables, ENUMERADOS como CA-1, CA-2, ...
    (la trazabilidad deterministica de hoom verify --spec depende de esos IDs).
