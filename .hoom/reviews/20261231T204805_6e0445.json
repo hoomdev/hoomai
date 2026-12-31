@@ -1,0 +1,47 @@
+{
+  "id": "20261231T204805_6e0445",
+  "created_at": "2026-12-31T20:48:05.098792Z",
+  "task": "",
+  "spec": "",
+  "fingerprint": "dd30f241a78a1895",
+  "verdict_id": "2026-12-31T20-45-38Z_a2210533",
+  "verdict": "green",
+  "lenses": [
+    "risk"
+  ],
+  "provider": "codex",
+  "writer": "",
+  "cross": "desconocida",
+  "writers_declared": [],
+  "findings": [],
+  "model": "gpt-6.1-sol",
+  "nivel": "medio",
+  "effort": "high",
+  "isolated": true,
+  "evidence_bytes": 17806,
+  "evidence_sha256": "c4639183e038cf3982295e20d2b108ec558a0909262a35c993b3d1d3b5aa897a",
+  "usage": [
+    {
+      "lens": "risk",
+      "input_tokens": 139780,
+      "cached_input_tokens": 106036,
+      "output_tokens": 1524,
+      "turns": 1
+    }
+  ],
+  "runs": [
+    {
+      "lens": "risk",
+      "run": "20261231T204719_d9e255"
+    }
+  ],
+  "desde": "fa4e7c4a2ca1a48ebf5befff6a2b6e1964e2253c",
+  "hasta": "9c128fb6f4c0e68465f2bc5ed3f7440115dd4ea7",
+  "cobertura": "completa",
+  "base": "main",
+  "riesgo": "normal",
+  "riesgo_motivo": "sin tarjeta: riesgo normal",
+  "lentes_motivo": "cambio estandar: la lente dominante",
+  "independencia": "desconocida",
+  "sesion_aislada_verificada": true
+}
