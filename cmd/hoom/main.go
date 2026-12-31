@@ -72,7 +72,8 @@ Comandos:
   upgrade     Actualiza un hoom.yaml existente: por defecto solo agrega secciones
               nuevas sin tocar gates ni rutas; con --defaults aplica tambien los
               defaults rapidos de ahorro de tokens/CPU (autonomia, rutas UI, gates,
-              aplica_en, diff_cmd, {threads}) y actualiza .hoom/agents/; con --rapido
+              aplica_en, diff_cmd, {threads}) y actualiza .hoom/agents/, conserva lo
+              que ya declaras en agents y review y avisa lo distinto; con --rapido
               aplica --defaults + umbral_producto=750 + --local (same_provider en
               .hoom/local.yaml si solo hay 1 CLI) [--rapido] [--defaults] [--local] [--dry-run] [dir]
   verify      Ejecuta los gates del manifiesto y emite un veredicto
@@ -422,6 +423,8 @@ func cmdUpgrade(args []string) error {
 		return err
 	}
 	switch {
+	case len(res.Added) == 0 && len(res.Updated) == 0 && len(res.Diferencias) > 0:
+		fmt.Printf("hoom: a %s no le falta ninguna configuracion recomendada\n", res.Target)
 	case len(res.Added) == 0 && len(res.Updated) == 0:
 		fmt.Printf("hoom: %s ya tiene todas las configuraciones recomendadas\n", res.Target)
 	case *dryRun:
@@ -437,6 +440,12 @@ func cmdUpgrade(args []string) error {
 		}
 		if len(res.Updated) > 0 {
 			fmt.Printf("hoom: actualizado en %s: %s\n", res.Target, strings.Join(res.Updated, ", "))
+		}
+	}
+	if len(res.Diferencias) > 0 {
+		fmt.Printf("hoom: se conservan tus valores distintos de los recomendados:\n")
+		for _, d := range res.Diferencias {
+			fmt.Printf("  %s\n", d)
 		}
 	}
 	if res.AgentsUpdated {

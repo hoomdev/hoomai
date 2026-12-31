@@ -26,14 +26,14 @@ const (
 # modelo de cada provider; un nombre de modelo tambien vale. Cada rol puede
 # cambiar sus valores segun el riesgo de la tarjeta (bajo, normal, alto).
 agents:
-  arquitecto: { model: fuerte }
-  designer: { model: medio }
-  scout: { model: barato }
-  writer: { model: medio, alto: { model: fuerte } }
-  test-writer: { model: medio, alto: { model: fuerte } }
-  characterizer: { model: medio, alto: { model: fuerte } }
-  analista: { model: medio }
-  refutador: { model: medio, alto: { model: fuerte } }
+  arquitecto: { model: fuerte, effort: high }
+  designer: { model: medio, effort: medium }
+  scout: { model: barato, effort: low }
+  writer: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
+  test-writer: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
+  characterizer: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
+  analista: { model: medio, effort: medium }
+  refutador: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
 `
 	bloqueReview = `review:
   model: medio
@@ -57,8 +57,9 @@ const DefaultUmbralProductoRapido = "750"
 type UpgradeOptions struct {
 	DryRun bool
 	// Defaults applies the latest calibrated token- and time-saving defaults
-	// to an existing project: updates findings, agents, review, spec.topes,
-	// autonomia and UI rutas.excluir_de_riesgo, optimizes gates
+	// to an existing project: updates findings and spec.topes, completes
+	// agents, review, autonomia and UI rutas.excluir_de_riesgo (a value the
+	// project already declares stays, see Diferencias), optimizes gates
 	// (--threads={threads}, aplica_en, safe diff_cmd, DDEV exclusivo) without
 	// overwriting custom comandos/rutas/aplica_en, and refreshes .hoom/agents/.
 	Defaults bool
@@ -82,8 +83,12 @@ type UpgradeResult struct {
 	AgentsUpdated bool
 	LocalUpdated  bool
 	LocalNotes    []string
-	Warnings      []string
-	Gitignored    []string
+	// Diferencias are the values of agents and review the project declares
+	// that are not the recommended ones. They are kept; each one reads
+	// `agents.writer.effort: tienes high, recomendado medium`.
+	Diferencias []string
+	Warnings    []string
+	Gitignored  []string
 }
 
 // Upgrade updates an existing hoom.yaml in place. By default it appends only
@@ -91,8 +96,8 @@ type UpgradeResult struct {
 // existing gates, rutas, comments or user-defined sections. With Defaults=true
 // (`hoom upgrade --defaults`), it also migrates existing sections and gates to
 // the latest fast/token-saving defaults (preserving custom rutas, comandos,
-// agents.<rol>.write, findings.max_pendientes and custom aplica_en/diff_cmd)
-// and refreshes .hoom/agents/ so the optimization travels in Git to every
+// every value of agents and review, findings.max_pendientes and custom
+// aplica_en/diff_cmd) and refreshes .hoom/agents/ so the optimization travels in Git to every
 // machine with zero local configuration.
 func Upgrade(dir string, opt UpgradeOptions) (UpgradeResult, error) {
 	abs, err := filepath.Abs(dir)
@@ -147,7 +152,7 @@ func Upgrade(dir string, opt UpgradeOptions) (UpgradeResult, error) {
 
 	if opt.Defaults {
 		var added, upd []string
-		updated, added, upd, err = aplicarDefaults(abs, m.Profile, raw, opt.Rapido, necesitaVentana)
+		updated, added, upd, res.Diferencias, err = aplicarDefaults(abs, m.Profile, raw, opt.Rapido, necesitaVentana)
 		if err != nil {
 			return UpgradeResult{}, err
 		}
@@ -253,17 +258,17 @@ func Upgrade(dir string, opt UpgradeOptions) (UpgradeResult, error) {
 	return res, nil
 }
 
-func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bool) (string, []string, []string, error) {
+func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bool) (string, []string, []string, []string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return "", nil, nil, fmt.Errorf("hoom.yaml invalido: %w", err)
+		return "", nil, nil, nil, fmt.Errorf("hoom.yaml invalido: %w", err)
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return "", nil, nil, fmt.Errorf("hoom.yaml invalido: la raiz debe ser un mapa YAML")
+		return "", nil, nil, nil, fmt.Errorf("hoom.yaml invalido: la raiz debe ser un mapa YAML")
 	}
 	root := doc.Content[0]
 
-	var added, updated []string
+	var added, updated, diferencias []string
 	compartido := usaEntornoCompartido(dir)
 
 	// 1. Optimizar gates existentes sin destruir comandos custom ni aplica_en/diff_cmd propios.
@@ -342,7 +347,7 @@ func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bo
 	for _, s := range secciones {
 		wantVal, err := parseSectionValue(s.text, s.key)
 		if err != nil {
-			return "", nil, nil, err
+			return "", nil, nil, nil, err
 		}
 		if s.key == "review" && rapido {
 			setMapNode(wantVal, "umbral_producto", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: DefaultUmbralProductoRapido})
@@ -356,19 +361,17 @@ func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bo
 			added = append(added, s.key)
 			continue
 		}
-		// Preservar ajustes locales de politica/territorio dentro de findings, agents y review.
-		switch s.key {
-		case "findings":
+		// agents y review son del proyecto: solo se agrega lo que falta y lo
+		// distinto se avisa, nunca se reemplaza.
+		if (s.key == "agents" || s.key == "review") && !nodoNulo(existing) {
+			if completarMapa(existing, wantVal, s.key, nil, &diferencias) {
+				updated = append(updated, s.key)
+			}
+			continue
+		}
+		if s.key == "findings" {
 			if mp := findMapValue(existing, "max_pendientes"); mp != nil {
 				setMapNode(wantVal, "max_pendientes", cloneNode(mp))
-			}
-		case "agents":
-			preservarWritesDeAgentes(existing, wantVal)
-		case "review":
-			for _, keep := range []string{"provider", "same_provider", "isolated", "max_evidence_kib", "incluir_tests", "timeout", "umbral_producto"} {
-				if cur := findMapValue(existing, keep); cur != nil {
-					setMapNode(wantVal, keep, cloneNode(cur))
-				}
 			}
 		}
 		if !yamlNodesEqual(existing, wantVal) {
@@ -380,7 +383,7 @@ func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bo
 	// 3. Autonomia calibrada (cola en paralelo + ronda ligera en normal/bajo).
 	wantAut, err := parseSectionValue(BloqueAutonomia, "autonomia")
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, nil, nil, err
 	}
 	if necesitaVentana {
 		setMapNode(wantAut, "ventana_max", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "80"})
@@ -423,19 +426,19 @@ func aplicarDefaults(dir, profile string, raw []byte, rapido, necesitaVentana bo
 	}
 
 	if len(added) == 0 && len(updated) == 0 {
-		return string(raw), nil, nil, nil
+		return string(raw), nil, nil, diferencias, nil
 	}
 
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(&doc); err != nil {
-		return "", nil, nil, fmt.Errorf("no se pudo serializar hoom.yaml: %w", err)
+		return "", nil, nil, nil, fmt.Errorf("no se pudo serializar hoom.yaml: %w", err)
 	}
 	if err := enc.Close(); err != nil {
-		return "", nil, nil, fmt.Errorf("no se pudo cerrar el serializador YAML: %w", err)
+		return "", nil, nil, nil, fmt.Errorf("no se pudo cerrar el serializador YAML: %w", err)
 	}
-	return buf.String(), added, updated, nil
+	return buf.String(), added, updated, diferencias, nil
 }
 
 func defaultAplicaEnParaGate(profile, gate, cmd string) []string {
@@ -763,27 +766,72 @@ func setMapStringSlice(m *yaml.Node, key string, vals []string) {
 	setMapNode(m, key, seq)
 }
 
-func preservarWritesDeAgentes(existing, want *yaml.Node) {
-	if existing == nil || existing.Kind != yaml.MappingNode || want == nil || want.Kind != yaml.MappingNode {
-		return
+// completarMapa adds to existing the keys of want it does not declare (absent
+// or null), map by map, and appends to difs every value it does declare that
+// is not want's. It never changes a declared value. propias are the keys the
+// enclosing role declares with its own value: they already reach every risk
+// level, so agents.<rol>.<riesgo> is not completed with them. An alias is
+// left alone: it belongs to another place of the file.
+func completarMapa(existing, want *yaml.Node, ruta string, propias map[string]bool, difs *[]string) bool {
+	if existing.Kind != yaml.MappingNode {
+		return false
 	}
-	for i := 0; i+1 < len(existing.Content); i += 2 {
-		role := existing.Content[i].Value
-		roleMap := existing.Content[i+1]
-		if roleMap.Kind != yaml.MappingNode {
-			continue
+	distintas := map[string]bool{}
+	cambio := false
+	previa := ""
+	for i := 0; i+1 < len(want.Content); i += 2 {
+		clave, w := want.Content[i].Value, want.Content[i+1]
+		cur := findMapValue(existing, clave)
+		falta := cur == nil || nodoNulo(cur)
+		switch {
+		case w.Kind == yaml.MappingNode && falta:
+			nuevo := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
+			if completarMapa(nuevo, w, ruta+"."+clave, distintas, difs) {
+				ponerTras(existing, previa, clave, nuevo)
+				cambio = true
+			}
+		case w.Kind == yaml.MappingNode:
+			if completarMapa(cur, w, ruta+"."+clave, distintas, difs) {
+				cambio = true
+			}
+		case falta:
+			if !propias[clave] {
+				ponerTras(existing, previa, clave, cloneNode(w))
+				cambio = true
+			}
+		default:
+			if cur.Kind == yaml.AliasNode {
+				cur = cur.Alias
+			}
+			if cur.Value != w.Value {
+				distintas[clave] = true
+				*difs = append(*difs, fmt.Sprintf("%s.%s: tienes %s, recomendado %s", ruta, clave, cur.Value, w.Value))
+			}
 		}
-		writeNode := findMapValue(roleMap, "write")
-		if writeNode == nil {
-			continue
+		if findMapValue(existing, clave) != nil {
+			previa = clave
 		}
-		dest := findMapValue(want, role)
-		if dest == nil {
-			dest = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-			setMapNode(want, role, dest)
-		}
-		setMapNode(dest, "write", cloneNode(writeNode))
 	}
+	return cambio
+}
+
+// ponerTras sets key in m: in its place when m has it (null), else right
+// after the key previa, else at the end.
+func ponerTras(m *yaml.Node, previa, key string, val *yaml.Node) {
+	if previa != "" && findMapValue(m, key) == nil {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == previa {
+				par := []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val}
+				m.Content = append(m.Content[:i+2:i+2], append(par, m.Content[i+2:]...)...)
+				return
+			}
+		}
+	}
+	setMapNode(m, key, val)
+}
+
+func nodoNulo(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode && n.Tag == "!!null"
 }
 
 func cloneNode(n *yaml.Node) *yaml.Node {

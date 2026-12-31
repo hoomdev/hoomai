@@ -18,36 +18,11 @@ import (
 
 // BloquePorRiesgo (proporcion-por-riesgo + calibracion v2) is the text hoom
 // init writes in hoom.yaml right after the gates, the same for every profile:
-// blocking findings policy, the model of each role in levels (agents), the
+// blocking findings policy, the model and effort of each role (agents), the
 // calibrated reviewer (review: medio/high/concurrencia 4) and the topes of
 // the spec per riesgo (spec). The hoom.yaml it writes loads with
 // manifest.Load.
-const BloquePorRiesgo = `findings:
-  block_on: high
-  max_rondas: 1
-# Modelo por rol en niveles (fuerte, medio, barato): hoom los traduce al
-# modelo de cada provider; un nombre de modelo tambien vale. Cada rol puede
-# cambiar sus valores segun el riesgo de la tarjeta (bajo, normal, alto).
-agents:
-  arquitecto: { model: fuerte }
-  designer: { model: medio }
-  scout: { model: barato }
-  writer: { model: medio, alto: { model: fuerte } }
-  test-writer: { model: medio, alto: { model: fuerte } }
-  characterizer: { model: medio, alto: { model: fuerte } }
-  analista: { model: medio }
-  refutador: { model: medio, alto: { model: fuerte } }
-review:
-  model: medio
-  effort: high
-  concurrencia: 4
-# Topes del spec segun el riesgo declarado de la tarjeta (0 = sin tope).
-spec:
-  topes:
-    bajo: { palabras: 400, criterios: 4, citas_por_criterio: 10 }
-    normal: { palabras: 800, criterios: 8, citas_por_criterio: 10 }
-    alto: { palabras: 2000, criterios: 15, citas_por_criterio: 0 }
-`
+const BloquePorRiesgo = bloqueFindings + bloqueAgents + bloqueReview + bloqueSpec
 
 // BloqueAutonomia is the calibrated autonomy fast-lane block appended after
 // BloquePorRiesgo on `hoom init` and reconciled by `hoom upgrade --defaults`.

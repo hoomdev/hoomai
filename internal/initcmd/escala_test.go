@@ -141,18 +141,18 @@ gates:
 	if err != nil {
 		t.Fatalf("manifest.Load tras --defaults: %v", err)
 	}
-	// Preserva rutas, max_pendientes y test-writer.write; actualiza niveles/review/rondas/spec.
+	// Preserva rutas, max_pendientes, agents y review; actualiza rondas/spec y completa lo que falta.
 	if m.Rutas == nil || len(m.Rutas.DeRiesgo) != 1 || m.Rutas.DeRiesgo[0] != "app/Services/Pagos/**" {
 		t.Fatalf("rutas.de_riesgo debe preservarse: %+v", m.Rutas)
 	}
 	if m.FindingsMaxRondas() != 1 || m.Findings == nil || m.Findings.MaxPendientes == nil || *m.Findings.MaxPendientes != 12 {
 		t.Fatalf("findings debe actualizar max_rondas=1 preservando max_pendientes=12: %+v", m.Findings)
 	}
-	if m.Review == nil || m.Review.Model != "medio" || m.Review.ConcurrenciaOrDefault() != 4 {
-		t.Fatalf("review debe quedar calibrada (medio, concurrencia 4): %+v", m.Review)
+	if m.Review == nil || m.Review.Model != "fuerte" || m.Review.Effort != "high" || m.Review.ConcurrenciaOrDefault() != 1 {
+		t.Fatalf("review debe conservarse (fuerte, high, concurrencia 1): %+v", m.Review)
 	}
-	if m.Agents == nil || m.Agents["writer"].Model != "medio" {
-		t.Fatalf("agents.writer debe pasar al nivel medio: %+v", m.Agents)
+	if m.Agents == nil || m.Agents["writer"].Model != "fuerte" || m.Agents["writer"].Effort != "medium" {
+		t.Fatalf("agents.writer debe conservar fuerte y recibir el effort que le falta: %+v", m.Agents)
 	}
 	if tw := m.Agents["test-writer"]; len(tw.Write.Allow) != 1 || tw.Write.Allow[0] != "tests/**" {
 		t.Fatalf("agents.test-writer.write debe preservarse: %+v", tw)

@@ -26,14 +26,14 @@ const pprBloque = `findings:
 # modelo de cada provider; un nombre de modelo tambien vale. Cada rol puede
 # cambiar sus valores segun el riesgo de la tarjeta (bajo, normal, alto).
 agents:
-  arquitecto: { model: fuerte }
-  designer: { model: medio }
-  scout: { model: barato }
-  writer: { model: medio, alto: { model: fuerte } }
-  test-writer: { model: medio, alto: { model: fuerte } }
-  characterizer: { model: medio, alto: { model: fuerte } }
-  analista: { model: medio }
-  refutador: { model: medio, alto: { model: fuerte } }
+  arquitecto: { model: fuerte, effort: high }
+  designer: { model: medio, effort: medium }
+  scout: { model: barato, effort: low }
+  writer: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
+  test-writer: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
+  characterizer: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
+  analista: { model: medio, effort: medium }
+  refutador: { model: medio, effort: medium, alto: { model: fuerte, effort: high } }
 review:
   model: medio
   effort: high
